@@ -91,12 +91,12 @@ function SynchronizeFireTime(float MaxDelay)
 
 function PlayFiring()
 {
-    Super.PlayFiring();
     if (Level.NetMode == NM_Client && !bEarlyFireEffect && WantsLagCompensation())
     {
         DoFireEffect();
     }
     bEarlyFireEffect = false;
+    Super.PlayFiring();
 }
 
 function DoFireEffect()

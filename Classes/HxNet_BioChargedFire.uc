@@ -62,6 +62,10 @@ function Projectile SpawnProjectile(Vector Start, Rotator Dir)
 {
     local BioGlob Glob;
 
+    if (Weapon.Role == ROLE_Authority)
+    {
+        GotoState('');
+    }
     if (GoopLoad != 0)
     {
         Glob = BioGlob(Weapon.Spawn(ProjectileClass,,, Start, Dir));
@@ -71,10 +75,9 @@ function Projectile SpawnProjectile(Vector Start, Rotator Dir)
             Glob.SetGoopLevel(GoopLoad);
             Glob.AdjustSpeed();
         }
-        GoopLoad = 0;
         if (Weapon.Role == ROLE_Authority)
         {
-            GotoState('');
+            GoopLoad = 0;
             if (Weapon.AmmoAmount(ThisModeNum) <= 0)
             {
                 Weapon.OutOfAmmo();
