@@ -171,6 +171,33 @@ function UndoRewind()
     SetCollision(false);
 }
 
+function bool IsNearHistory(Vector TestLocation, float Tolerance)
+{
+    local Vector Diff;
+    local Vector Segment;
+    local float SegmentLengthSquared;
+    local float OldestTimestamp;
+    local int i;
+
+    OldestTimestamp = Level.TimeSeconds - HexedNET.GetCompensationLimit();
+    for (i = Snapshots.Length - 1; i >= 0; --i)
+    {
+        if (Snapshots[i].Timestamp < OldestTimestamp)
+            break;
+        Diff = TestLocation - Snapshots[i].Location;
+        if (i + 1 < Snapshots.Length)
+        {
+            Segment = Snapshots[i + 1].Location - Snapshots[i].Location;
+            SegmentLengthSquared = Segment dot Segment;
+            if (SegmentLengthSquared > 0)
+                Diff -= Segment * FClamp((Diff dot Segment) / SegmentLengthSquared, 0.0, 1.0);
+        }
+        if ((Diff dot Diff) <= Tolerance * Tolerance)
+            return true;
+    }
+    return false;
+}
+
 event TakeDamage(int Damage,
                  Pawn EventInstigator,
                  Vector HitLocation,

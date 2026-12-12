@@ -78,7 +78,7 @@ function ApplyBAS(HxNTWeapon.HxBAS BAS, optional bool bSkipSync)
         CurrentStart = Instigator.Location + Instigator.EyePosition();
         CurrentAim = AdjustAim(CurrentStart, AimError);
         BASAim.Roll = CurrentAim.Roll;
-        bUseBAS = HexedNET.IsReasonableBAS(BASStart, BASAim, CurrentStart, CurrentAim);
+        bUseBAS = HexedNET.IsReasonableBAS(BASStart, BASAim, CurrentStart, CurrentAim, Instigator);
         RTTDeviation = Client.GetRTTDeviation(Level.TimeSeconds - BAS.Timestamp);
     }
 }
