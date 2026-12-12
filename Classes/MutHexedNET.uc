@@ -1,5 +1,5 @@
-class MutHexedNET extends HxMutator
-    config(HexedMutators);
+class MutHexedNET extends Mutator
+    config(HexedNET);
 
 struct HxNTClassOverride
 {
@@ -21,6 +21,8 @@ var config bool bClientSideCollisions;
 var config int PingSpikeTolerance;
 var config bool bRubberbandingFix;
 var config bool bLinkMeshes;
+var array<string> DisabledWeapons;
+var config string DisabledWeaponsList;
 
 var const array<HxNTClassOverride> ClassOverrides;
 var private array<HxNTPawnTracker> PawnTrackers;
@@ -30,33 +32,123 @@ var private float AvgDT;
 var private float FwdTimeStep;
 var private int TickCount;
 
+static function FillPlayInfo(PlayInfo PI)
+{
+    Super.FillPlayInfo(PI);
+    PI.AddSetting("HexedNET", "PingFrequency", "Ping frequency", 0, 1, "Text", "8;0.5:20.0");
+    PI.AddSetting("HexedNET", "LagCompensationLimit", "Lag compensation limit", 0, 2, "Text", "3;50:500");
+    PI.AddSetting("HexedNET", "ProjectileCompensationLimit", "Projectile compensation limit", 0, 3, "Text", "3;50:500");
+    PI.AddSetting("HexedNET", "MaxCollisionCheckRate", "Maximum collision check rate", 0, 4, "Text", "3;25:200");
+    PI.AddSetting("HexedNET", "LocationErrorTolerance", "Location error tolerance", 0, 5, "Text", "3;10:100");
+    PI.AddSetting("HexedNET", "AngleErrorTolerance", "Angle error tolerance", 0, 6, "Text", "8;-1.0:1.0");
+    PI.AddSetting("HexedNET", "bForceStartFireRPCs", "Force start fire RPCs", 0, 7, "Check");
+    PI.AddSetting("HexedNET", "bClientSideCollisions", "Client-side collisions", 0, 8, "Check");
+    PI.AddSetting("HexedNET", "PingSpikeTolerance", "Ping spike tolerance", 0, 9, "Text", "3;5:500");
+    PI.AddSetting("HexedNET", "bRubberbandingFix", "Rubberbanding fix", 0, 10, "Check");
+    PI.AddSetting("HexedNET", "bLinkMeshes", "Link meshes", 0, 11, "Check");
+    PI.AddSetting("HexedNET", "DisabledWeaponsList", "Disabled weapons", 0, 12, "Text", "512");
+}
+
+static event string GetDescriptionText(string PropName)
+{
+    switch (PropName)
+    {
+        case "PingFrequency": return "Ping updates per second.";
+        case "LagCompensationLimit": return "Maximum hitscan compensation in milliseconds.";
+        case "ProjectileCompensationLimit": return "Maximum projectile compensation in milliseconds.";
+        case "MaxCollisionCheckRate": return "Maximum collision checks per second.";
+        case "LocationErrorTolerance": return "Maximum firing location error in Unreal units.";
+        case "AngleErrorTolerance": return "Minimum firing direction dot product.";
+        case "bForceStartFireRPCs": return "Force remote start-fire calls.";
+        case "bClientSideCollisions": return "Enable client-side collision prediction.";
+        case "PingSpikeTolerance": return "Ping spike tolerance in milliseconds.";
+        case "bRubberbandingFix": return "Use the rubberbanding fix with the stock player controller.";
+        case "bLinkMeshes": return "Link collision meshes.";
+        case "DisabledWeaponsList": return "Comma-separated stock weapon class names; restart the server to apply.";
+    }
+    return Super.GetDescriptionText(PropName);
+}
+
 event PostBeginPlay()
 {
+    local int i;
+
     Super.PostBeginPlay();
     if (!bDeleteMe && !bPendingDelete)
     {
+        DisabledWeapons.Length = 0;
+        Split(DisabledWeaponsList, ",", DisabledWeapons);
+        for (i = DisabledWeapons.Length - 1; i >= 0; --i)
+        {
+            while (Left(DisabledWeapons[i], 1) == " ")
+                DisabledWeapons[i] = Mid(DisabledWeapons[i], 1);
+            while (Right(DisabledWeapons[i], 1) == " ")
+                DisabledWeapons[i] = Left(DisabledWeapons[i], Len(DisabledWeapons[i]) - 1);
+            if (DisabledWeapons[i] == "")
+                DisabledWeapons.Remove(i, 1);
+        }
+        ValidateDisabledWeapons();
         ApplyClassOverridesToMutators();
         if (bRubberbandingFix)
         {
-            Level.Game.PlayerControllerClassName = string(class'HxNTPlayer');
+            if (Level.Game.PlayerControllerClassName ~= string(class'xPlayer'))
+                Level.Game.PlayerControllerClassName = string(class'HxNTPlayer');
+            else
+                Log("HexedNET: rubberbanding fix skipped for custom player controller "
+                    $ Level.Game.PlayerControllerClassName);
         }
     }
 }
 
-function SetProperty(int Index, string Value)
+function ValidateDisabledWeapons()
+{
+    local int i, j;
+    local bool bFound;
+
+    for (i = 0; i < DisabledWeapons.Length; ++i)
+    {
+        bFound = false;
+        for (j = 0; j < ClassOverrides.Length; ++j)
+            if (DisabledWeapons[i] ~= string(ClassOverrides[j].TargetClass))
+            {
+                bFound = true;
+                break;
+            }
+        if (!bFound)
+            Warn("HexedNET: unknown disabled weapon " $ DisabledWeapons[i]);
+    }
+}
+
+function HxNTClient GetClientReplicationInfo(PlayerController PC)
 {
     local HxNTClient Client;
+
+    if (PC == None)
+        return None;
+    foreach DynamicActors(class'HxNTClient', Client)
+        if (Client.Owner == PC)
+            return Client;
+    return None;
+}
+
+function bool IsWeaponEnabled(class<Weapon> WeaponClass)
+{
     local int i;
 
-    Super.SetProperty(Index, Value);
-    if (Properties[Index].Name == "ProjectileCompensationLimit")
-    {
-        for (i = 0; i < Channels.Length; ++i)
-        {
-            Client = HxNTClient(Channels[i].GetClientReplicationInfo(UID));
-            Client.SetProjectileCompensationLimit(Value);
-        }
-    }
+    for (i = 0; i < DisabledWeapons.Length; ++i)
+        if (DisabledWeapons[i] ~= string(WeaponClass))
+            return false;
+    return true;
+}
+
+function NotifyLogout(Controller Exiting)
+{
+    local HxNTClient Client;
+
+    Client = GetClientReplicationInfo(PlayerController(Exiting));
+    if (Client != None)
+        Client.Destroy();
+    Super.NotifyLogout(Exiting);
 }
 
 function Tick(float DeltaTime)
@@ -114,7 +206,21 @@ function DriverLeftVehicle(Vehicle V, Pawn P)
 
 function bool CheckReplacement(Actor Other, out byte bSuperRelevant)
 {
-    if (xPawn(Other) != None)
+    local HxNTClient Client;
+
+    if (PlayerController(Other) != None && !Other.IsA('MessagingSpectator'))
+    {
+        Client = GetClientReplicationInfo(PlayerController(Other));
+        if (Client == None)
+        {
+            Client = Spawn(class'HxNTClient', Other);
+            if (Client != None)
+                Client.SetupServer(Self, PlayerController(Other));
+            else
+                Warn("HexedNET could not create client replication info for " $ Other);
+        }
+    }
+    else if (xPawn(Other) != None)
     {
         SpawnPawnTracker(xPawn(Other));
     }
@@ -142,7 +248,7 @@ function string GetInventoryClassOverride(string InventoryClassName)
     {
         if (InventoryClassName ~= string(ClassOverrides[i].TargetClass))
         {
-            if (ClassOverrides[i].NETClass != None)
+            if (ClassOverrides[i].NETClass != None && IsWeaponEnabled(ClassOverrides[i].TargetClass))
             {
                 return string(ClassOverrides[i].NETClass);
             }
@@ -629,7 +735,7 @@ function ApplyClassOverridesToMutator(Mutator M)
     {
         if (M.DefaultWeaponName ~= string(ClassOverrides[i].TargetClass))
         {
-            if (ClassOverrides[i].NETClass != None)
+            if (ClassOverrides[i].NETClass != None && IsWeaponEnabled(ClassOverrides[i].TargetClass))
             {
                 M.DefaultWeaponName = string(ClassOverrides[i].NETClass);
                 if (M.DefaultWeapon != None)
@@ -656,7 +762,7 @@ function ApplyClassOverridesToWeaponBase(xWeaponBase B)
     {
         if (B.WeaponType == ClassOverrides[i].TargetClass)
         {
-            if (ClassOverrides[i].NETClass != None)
+            if (ClassOverrides[i].NETClass != None && IsWeaponEnabled(ClassOverrides[i].TargetClass))
             {
                 B.WeaponType = ClassOverrides[i].NETClass;
             }
@@ -673,7 +779,7 @@ function ApplyClassOverridesToWeaponPickup(WeaponPickup P)
     {
         if (P.InventoryType == ClassOverrides[i].TargetClass)
         {
-            if (ClassOverrides[i].NETClass != None)
+            if (ClassOverrides[i].NETClass != None && IsWeaponEnabled(ClassOverrides[i].TargetClass))
             {
                 P.InventoryType = ClassOverrides[i].NETClass;
             }
@@ -693,7 +799,7 @@ function ApplyClassOverridesToWeaponLocker(WeaponLocker L)
         {
             if (L.Weapons[i].WeaponClass == ClassOverrides[j].TargetClass)
             {
-                if (ClassOverrides[j].NETClass != None)
+                if (ClassOverrides[j].NETClass != None && IsWeaponEnabled(ClassOverrides[j].TargetClass))
                 {
                     L.Weapons[i].WeaponClass = ClassOverrides[j].NETClass;
                 }
@@ -721,13 +827,25 @@ final function float GetPingSpikeTolerance()
 final function bool IsReasonableBAS(Vector BASStart,
                                     Rotator BASAim,
                                     Vector CurrentStart,
-                                    Rotator CurrentAim)
+                                    Rotator CurrentAim,
+                                    optional Pawn FiringPawn)
 {
     local Vector Diff;
+    local HxNTPawnTracker Tracker;
 
+    if ((Vector(BASAim) dot Vector(CurrentAim)) < AngleErrorTolerance)
+        return false;
     Diff = BASStart - CurrentStart;
-    return (Diff dot Diff) <= float(LocationErrorTolerance * LocationErrorTolerance)
-        && (Vector(BASAim) dot Vector(CurrentAim)) >= AngleErrorTolerance;
+    if ((Diff dot Diff) <= float(LocationErrorTolerance * LocationErrorTolerance))
+        return true;
+    if (FiringPawn != None)
+    {
+        // Movement and fire RPCs need not arrive at the same point in the pawn's history.
+        Tracker = FindPawnTracker(FiringPawn);
+        if (Tracker != None)
+            return Tracker.IsNearHistory(FiringPawn.Location + Diff, LocationErrorTolerance);
+    }
+    return false;
 }
 
 static final function bool IsTracked(Actor A)
@@ -831,35 +949,10 @@ static final function Vector GetClearance(Vector HitNormal,
 
 defaultproperties
 {
-    FriendlyName="HexedNET %TAG%"
+    FriendlyName="HexedNET"
     Description="Provides lag compensation for official weapons."
     bAddToServerPackages=true
-    QualifiedName="HexedNET"
-    ClientReplicationInfoClass=class'HxNTClient'
-    Properties(0)=(Name="PingFrequency",Type=HX_PROPERTY_Float,LowerLimit="0.5",UpperLimit="20.0")
-    Properties(1)=(Name="LagCompensationLimit",Type=HX_PROPERTY_Int,LowerLimit="50",UpperLimit="500")
-    Properties(2)=(Name="ProjectileCompensationLimit",Type=HX_PROPERTY_Int,LowerLimit="50",UpperLimit="500")
-    Properties(3)=(Name="MaxCollisionCheckRate",Type=HX_PROPERTY_Int,LowerLimit="25",UpperLimit="200")
-    Properties(4)=(Name="LocationErrorTolerance",Type=HX_PROPERTY_Int,LowerLimit="10",UpperLimit="100")
-    Properties(5)=(Name="AngleErrorTolerance",Type=HX_PROPERTY_Float,LowerLimit="-1.0",UpperLimit="1.0")
-    Properties(6)=(Name="bForceStartFireRPCs",Type=HX_PROPERTY_Bool)
-    Properties(7)=(Name="bClientSideCollisions",Type=HX_PROPERTY_Bool)
-    Properties(8)=(Name="PingSpikeTolerance",Type=HX_PROPERTY_Int,LowerLimit="5",UpperLimit="500")
-    Properties(9)=(Name="bRubberbandingFix",Type=HX_PROPERTY_Bool)
-    Properties(10)=(Name="bLinkMeshes",Type=HX_PROPERTY_Bool)
-    DisplayInfo(0)=(Caption="Ping Frequency",Hint="Frequency to send ping packets (pings/second). Lower this value if server connection is saturated.",Step="0.25",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(1)=(Caption="Lag Compensation Limit",Hint="Global lag compensation limit (in milliseconds).",Step="10",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_Medium)
-    DisplayInfo(2)=(Caption="Projectile Compensation Limit",Hint="Projectile-specific lag compensation limit (in milliseconds).",Step="10",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_Medium)
-    DisplayInfo(3)=(Caption="Max. Collision Check Rate",Hint="Maximum rate to check for projectile collisions during server-side forwarding. The actual rate is the minimum between this value and the server's tick rate.",Step="5",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(4)=(Section="Boosted Aim Synchronization (BAS)",Caption="Location Error Tolerance",Hint="Maximum acceptable difference between BAS location and current server location (in unreal units).",Step="1",Dependency="bBoostedAimSynchronization",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(5)=(Section="Boosted Aim Synchronization (BAS)",Caption="Angle Error Tolerance",Hint="Maximum acceptable difference between BAS rotation and current server rotation (-1.0 = unrestrained, 0.0 = 90 degrees, 1.0 = perfectly aligned).",Step="0.25",Dependency="bBoostedAimSynchronization",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(6)=(Section="Boosted Aim Synchronization (BAS)",Caption="Force Start Fire RPCs",Hint="Force a new start fire RPC for every shot while holding the fire button. If disabled, BAS is only applied to the first shot while holding fire.",Dependency="bBoostedAimSynchronization",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(7)=(Section="Boosted Aim Synchronization (BAS)",Caption="Evaluate Client-Side Collisions",Hint="Execute client-side collision detection and add the result to BAS. The server decides if the collision is valid. Only applies to hitscan weapons.",Dependency="bBoostedAimSynchronization",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_Medium)
-    DisplayInfo(8)=(Section="Boosted Aim Synchronization (BAS)",Caption="Ping Spike Tolerance",Hint="Maximum acceptable ping spike (in milliseconds) when validating client-side collisions.",Step="1",Dependency="bBoostedAimSynchronization",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(9)=(Section="Miscellaneous",Caption="Backport Rubberbanding Fix",Hint="Backport OldUnreal's rubberbanding fix. Applied on restart/map change.",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(10)=(Section="Miscellaneous",Caption="Link Meshes",Hint="Link meshes for collision detection. Disable this if experiencing crashes.",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    ConfigClasses(0)=class'HxNetcodeConfig'
-    Priority=64
+    GroupName="NewNet"
     ClassOverrides(0)=(TargetClass=class'AssaultRifle',NETClass=class'HxNet_AssaultRifle')
     ClassOverrides(1)=(TargetClass=class'BioRifle',NETClass=class'HxNet_BioRifle')
     ClassOverrides(2)=(TargetClass=class'ShockRifle',NETClass=class'HxNet_ShockRifle')
@@ -871,17 +964,15 @@ defaultproperties
     ClassOverrides(8)=(TargetClass=class'ClassicSniperRifle',NETClass=class'HxNet_ClassicSniperRifle')
     ClassOverrides(9)=(TargetClass=class'SuperShockRifle',NETClass=class'HxNet_SuperShockRifle')
     ClassOverrides(10)=(TargetClass=class'ZoomSuperShockRifle',NETClass=class'HxNet_ZoomSuperShockRifle')
-    ClassOverrides(11)=(TargetClass=class'HxSuperShockRifle',NETClass=class'HxNet_HxSuperShockRifle')
-    ClassOverrides(12)=(TargetClass=class'HxZoomSuperShockRifle',NETClass=class'HxNet_HxZoomSuperShockRifle')
     PingFrequency=2.0
     LagCompensationLimit=300
-    ProjectileCompensationLimit=125
-    MaxCollisionCheckRate=90
+    ProjectileCompensationLimit=75
+    MaxCollisionCheckRate=120
     LocationErrorTolerance=36
     AngleErrorTolerance=-0.5
     bForceStartFireRPCs=true
     bClientSideCollisions=true
-    PingSpikeTolerance=60
+    PingSpikeTolerance=48
     bRubberbandingFix=false
     bLinkMeshes=true
 }

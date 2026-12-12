@@ -56,8 +56,7 @@ static function bool ValidateClient(LevelInfo Level,
         }
         if (HexedNET != None)
         {
-            Client = HxNTClient(HexedNET.GetClientReplicationInfo(
-                PlayerController(Instigator.Controller)));
+            Client = HexedNET.GetClientReplicationInfo(PlayerController(Instigator.Controller));
         }
     }
     return Client != None;

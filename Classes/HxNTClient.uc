@@ -1,4 +1,5 @@
-class HxNTClient extends HxClientReplicationInfo;
+class HxNTClient extends ReplicationInfo
+    config(User);
 
 struct HxWeaponGroup
 {
@@ -13,6 +14,13 @@ const RTT_TIME_CONSTANT = 10.0;
 const DELTA_TIME_ALPHA = 0.008;
 
 var bool bLagCompensation;
+var config bool bEnableLagCompensation;
+var private PlayerController PlayerOwner;
+var private MutHexedNET MutatorOwner;
+var private bool bWaitingForPlayer;
+var private float ConfigPingFrequency;
+var private int ConfigLagLimit;
+var private int ConfigProjectileLimit;
 
 var private HxWeaponGroup Groups[WEAPON_GROUP_COUNT];
 var private bool bForceStartFireRPCs;
@@ -36,7 +44,8 @@ var private float ProjectileCompensationLimit;
 replication
 {
     reliable if (Role == ROLE_Authority && bNetInitial)
-        Seed;
+        Seed, PlayerOwner, ConfigPingFrequency, ConfigLagLimit, ConfigProjectileLimit,
+        bForceStartFireRPCs, bClientSideCollisions;
 
     unreliable if (Role == ROLE_Authority)
         ClientPing;
@@ -59,7 +68,7 @@ event PostBeginPlay()
 
 simulated function InitializeCompensation()
 {
-    bLagCompensation = default.bLagCompensation && Level.NetMode != NM_ListenServer;
+    bLagCompensation = default.bEnableLagCompensation && Level.NetMode != NM_ListenServer;
     if (bLagCompensation)
     {
         UpdatePingInterval();
@@ -67,18 +76,40 @@ simulated function InitializeCompensation()
     ServerSetLagCompensation(bLagCompensation);
 }
 
-function SetupServer(HxMutator Mutator)
+function SetupServer(MutHexedNET Mutator, PlayerController PC)
 {
-    Super.SetupServer(Mutator);
-    SetLagCompensationLimit(MutHexedNET(Mutator).LagCompensationLimit);
-    SetProjectileCompensationLimit(MutHexedNET(Mutator).ProjectileCompensationLimit);
+    MutatorOwner = Mutator;
+    PlayerOwner = PC;
+    ConfigPingFrequency = Mutator.PingFrequency;
+    ConfigLagLimit = Mutator.LagCompensationLimit;
+    ConfigProjectileLimit = Mutator.ProjectileCompensationLimit;
+    bForceStartFireRPCs = Mutator.bForceStartFireRPCs;
+    bClientSideCollisions = Mutator.bClientSideCollisions;
+    SetLagCompensationLimit(ConfigLagLimit);
+    SetProjectileCompensationLimit(ConfigProjectileLimit);
+}
+
+simulated event PostNetReceive()
+{
+    if (PlayerOwner != None && ConfigPingFrequency > 0)
+    {
+        SetOwner(PlayerOwner);
+        bWaitingForPlayer = true;
+        bNetNotify = false;
+    }
 }
 
 simulated function Tick(float DeltaTime)
 {
     local float NewRTT;
 
-    Super.Tick(DeltaTime);
+    if (bWaitingForPlayer && PlayerOwner.Player != None)
+    {
+        bWaitingForPlayer = false;
+        SetLagCompensationLimit(ConfigLagLimit);
+        SetProjectileCompensationLimit(ConfigProjectileLimit);
+        InitializeCompensation();
+    }
     if (Level.NetMode == NM_Client)
     {
         if (PlayerOwner != None)
@@ -131,7 +162,7 @@ simulated event Timer()
 
 function ServerPing(float Timestamp)
 {
-    ServerAvgDT = MutHexedNET(MutatorOwner).GetAverageDeltaTime();
+    ServerAvgDT = MutatorOwner.GetAverageDeltaTime();
     ClientPing(Timestamp, ServerAvgDT, Level.TimeSeconds);
 }
 
@@ -152,7 +183,7 @@ function ServerUpdateStats(float NewAvgRTT, float NewClientAvgDT)
 
 simulated function UpdatePingInterval()
 {
-    PingInterval = Level.TimeDilation / float(MutatorInfo.Get("PingFrequency"));
+    PingInterval = Level.TimeDilation / ConfigPingFrequency;
     PingInterval = PingInterval + PingInterval * PING_INTERVAL_VARIANCE * (FRand() - 0.5);
     RTTAlpha = FClamp(PingInterval / RTT_TIME_CONSTANT, 0.005, 0.5);
     SetTimer(PingInterval, true);
@@ -172,37 +203,6 @@ simulated function SetProjectileCompensationLimit(coerce float Value)
 function ServerSetLagCompensation(bool bEnable)
 {
     bLagCompensation = bEnable;
-}
-
-simulated function NotifyMutatorInfoReady()
-{
-    SetLagCompensationLimit(MutatorInfo.Get("LagCompensationLimit"));
-    SetProjectileCompensationLimit(MutatorInfo.Get("ProjectileCompensationLimit"));
-    bForceStartFireRPCs = bool(MutatorInfo.Get("bForceStartFireRPCs"));
-    bClientSideCollisions = bool(MutatorInfo.Get("bClientSideCollisions"));
-    InitializeCompensation();
-}
-
-simulated function NotifyMutatorPropertyChanged(int Index)
-{
-    switch (MutatorInfo.GetName(Index))
-    {
-        case "PingFrequency":
-            UpdatePingInterval();
-            break;
-        case "LagCompensationLimit":
-            SetLagCompensationLimit(MutatorInfo.Get("LagCompensationLimit"));
-            break;
-        case "ProjectileCompensationLimit":
-            SetProjectileCompensationLimit(MutatorInfo.Get("ProjectileCompensationLimit"));
-            break;
-        case "bForceStartFireRPCs":
-            bForceStartFireRPCs = bool(MutatorInfo.Get("bForceStartFireRPCs"));
-            break;
-        case "bClientSideCollisions":
-            bClientSideCollisions = bool(MutatorInfo.Get("bClientSideCollisions"));
-            break;
-    }
 }
 
 simulated function ClientSetAllowMultiHit(bool bEnable)
@@ -326,7 +326,12 @@ static function FixWeaponInstigator(PlayerController PC)
 
 defaultproperties
 {
-    MutatorClass=class'MutHexedNET'
+    bEnableLagCompensation=true
+    RemoteRole=ROLE_SimulatedProxy
+    bOnlyRelevantToOwner=true
+    bAlwaysRelevant=false
+    bOnlyDirtyReplication=true
+    bNetNotify=true
     NetUpdateFrequency=100
     NetPriority=3
 }
