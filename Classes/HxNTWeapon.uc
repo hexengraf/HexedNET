@@ -7,8 +7,7 @@ struct HxBAS
     var float X;
     var float Y;
     var float Z;
-    var int Yaw;
-    var int Pitch;
+    var int Aim;
 };
 
 static function LoadDefaultConfig(Weapon W, class<Weapon> BaseClass, bool bClearConfig)

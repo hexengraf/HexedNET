@@ -46,8 +46,7 @@ function PrepareBAS(out HxNTWeapon.HxBAS BAS, optional out int StopTime, optiona
     BAS.X = BASStart.X;
     BAS.Y = BASStart.Y;
     BAS.Z = BASStart.Z;
-    BAS.Yaw = BASAim.Yaw;
-    BAS.Pitch = BASAim.Pitch;
+    BAS.Aim = (BASAim.Yaw << 16) | (BASAim.Pitch & 65535);
     BAS.Timestamp = Client.GetReferenceTimestamp();
     if (!bSkipSync)
     {
@@ -69,8 +68,8 @@ function ApplyBAS(HxNTWeapon.HxBAS BAS, optional bool bSkipSync)
         BASStart.X = BAS.X;
         BASStart.Y = BAS.Y;
         BASStart.Z = BAS.Z;
-        BASAim.Yaw = BAS.Yaw;
-        BASAim.Pitch = BAS.Pitch;
+        BASAim.Yaw = BAS.Aim >>> 16;
+        BASAim.Pitch = BAS.Aim & 65535;
         if (!bSkipSync)
         {
             WeaponInfo = Client.SynchronizeRandomness(WeaponClass, BAS.Timestamp);
