@@ -37,15 +37,15 @@ function bool PrepareBAS(out HxNTWeapon.HxBAS BAS, out int StopTime, optional ou
     BAS.Pitch = BASAim.Pitch;
     BAS.Timestamp = Client.GetReferenceTimestamp();
     WeaponInfo = Client.SynchronizeRandomness(WeaponClass, BAS.Timestamp);
+    bUseBAS = true;
+    bEarlyFireEffect = true;
+    DoFireEffect();
     if (Client.WantsClientSideCollision())
     {
         Hit = Weapon.Trace(
             HitLocation, HitNormal, BASStart + Vector(BASAim) * TraceRange, BASStart, true);
         bUseCSC = true;
     }
-    bUseBAS = true;
-    bEarlyFireEffect = true;
-    DoFireEffect();
     StopTime = Client.GetStopFireTickCount();
     return bUseCSC;
 }
@@ -107,7 +107,7 @@ function DoFireEffect()
         {
             GetStartAndAim(BASStart, BASAim);
         }
-        BASAim = ApplySpread(Vector(BASAim));
+        BASAim = Rotator(ApplySpread(Vector(BASAim)));
         if (Level.NetMode != NM_Client || bClientFireEffect)
         {
             Instigator.MakeNoise(1.0);

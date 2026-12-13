@@ -93,10 +93,9 @@ function GetStartAndAim(out Vector Start, out Rotator Aim)
     Aim = AdjustAim(Start, AimError);
 }
 
-function Rotator ApplySpread(Vector Aim)
+function Vector ApplySpread(Vector Aim)
 {
-    return Rotator(
-        Aim + WeaponInfo.Generator.RandVect() * WeaponInfo.Generator.RandFloat() * Spread);
+    return Aim + WeaponInfo.Generator.RandVect() * WeaponInfo.Generator.RandFloat() * Spread;
 }
 
 defaultproperties
