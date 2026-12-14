@@ -5,7 +5,6 @@ class HxNet_AssaultRifle extends AssaultRifle
     CacheExempt;
 
 var private HxNTClient Client;
-var private int StopTime[2];
 
 replication
 {
@@ -19,12 +18,6 @@ simulated function bool WantsLagCompensation()
         && Client.WantsLagCompensation();
 }
 
-simulated event WeaponTick(float DT)
-{
-    Super.WeaponTick(DT);
-    class'HxNTWeapon'.static.CheckStopFire(Self, StopTime[0], StopTime[1]);
-}
-
 simulated event ClientStopFire(int Mode)
 {
     local HxNTWeapon.HxBAS BAS;
@@ -32,7 +25,7 @@ simulated event ClientStopFire(int Mode)
     if (Role < ROLE_Authority && HxNet_AssaultGrenade(FireMode[Mode]) != None
         && WantsLagCompensation())
     {
-        HxNet_AssaultGrenade(FireMode[Mode]).PrepareBAS(BAS,, true);
+        HxNet_AssaultGrenade(FireMode[Mode]).PrepareBAS(BAS);
         StopFire(Mode);
         ServerStopFireBAS(Mode, BAS);
     }
@@ -40,7 +33,6 @@ simulated event ClientStopFire(int Mode)
     {
         Super.ClientStopFire(Mode);
     }
-    StopTime[Mode] = 0;
 }
 
 simulated event ClientStartFire(int Mode)
@@ -58,7 +50,7 @@ simulated event ClientStartFire(int Mode)
         }
         else if (HxNet_AssaultFire(FireMode[Mode]) != None)
         {
-            if (HxNet_AssaultFire(FireMode[Mode]).PrepareBAS(BAS, StopTime[Mode], ClientHit))
+            if (HxNet_AssaultFire(FireMode[Mode]).PrepareBAS(BAS, ClientHit))
             {
                 ServerStartFireBASRecon(Mode, BAS, ClientHit);
             }
@@ -78,27 +70,27 @@ function ServerStopFireBAS(byte Mode, HxNTWeapon.HxBAS BAS)
 {
     if (FireMode[Mode].bIsFiring)
     {
-        HxNet_AssaultGrenade(FireMode[Mode]).ApplyBAS(BAS, true);
+        HxNet_AssaultGrenade(FireMode[Mode]).ApplyBAS(BAS);
     }
     ServerStopFire(Mode);
 }
 
 function ServerStartFireBAS(byte Mode, HxNTWeapon.HxBAS BAS)
 {
-    HxNet_AssaultFire(FireMode[Mode]).ApplyBAS(BAS);
     ServerStartFire(Mode);
+    HxNet_AssaultFire(FireMode[Mode]).ApplyBAS(BAS);
 }
 
 function ServerStartFireBASRecon(byte Mode, HxNTWeapon.HxBAS BAS, Actor ClientHit)
 {
-    HxNet_AssaultFire(FireMode[Mode]).ApplyBAS(BAS, ClientHit, true);
     ServerStartFire(Mode);
+    HxNet_AssaultFire(FireMode[Mode]).ApplyBAS(BAS, ClientHit, true);
 }
 
 function ServerStartFireSynced(byte Mode, float Timestamp)
 {
-    HxNet_AssaultGrenade(FireMode[Mode]).ApplyTimestamp(Timestamp);
     ServerStartFire(Mode);
+    HxNet_AssaultGrenade(FireMode[Mode]).ApplyTimestamp(Timestamp);
 }
 
 simulated function bool StartFire(int Mode)

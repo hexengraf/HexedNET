@@ -5,7 +5,6 @@ class HxNet_HxZoomSuperShockRifle extends HxZoomSuperShockRifle
     CacheExempt;
 
 var private HxNTClient Client;
-var private int StopTime[2];
 
 replication
 {
@@ -28,18 +27,6 @@ simulated function bool WantsLagCompensation()
         && Client.WantsLagCompensation();
 }
 
-simulated event WeaponTick(float DT)
-{
-    Super.WeaponTick(DT);
-    class'HxNTWeapon'.static.CheckStopFire(Self, StopTime[0], StopTime[1]);
-}
-
-simulated event ClientStopFire(int Mode)
-{
-    Super.ClientStopFire(Mode);
-    StopTime[Mode] = 0;
-}
-
 simulated event ClientStartFire(int Mode)
 {
     local HxNTWeapon.HxBAS BAS;
@@ -55,8 +42,7 @@ simulated event ClientStartFire(int Mode)
     {
         if (WantsLagCompensation())
         {
-            if (HxNet_ZoomSuperShockBeamFire(FireMode[Mode]).PrepareBAS(
-                BAS, StopTime[Mode], ClientHit))
+            if (HxNet_ZoomSuperShockBeamFire(FireMode[Mode]).PrepareBAS(BAS, ClientHit))
             {
                 ServerStartFireBASRecon(Mode, BAS, ClientHit);
             }
@@ -74,14 +60,14 @@ simulated event ClientStartFire(int Mode)
 
 function ServerStartFireBAS(byte Mode, HxNTWeapon.HxBAS BAS)
 {
-    HxNet_ZoomSuperShockBeamFire(FireMode[Mode]).ApplyBAS(BAS);
     ServerStartFire(Mode);
+    HxNet_ZoomSuperShockBeamFire(FireMode[Mode]).ApplyBAS(BAS);
 }
 
 function ServerStartFireBASRecon(byte Mode, HxNTWeapon.HxBAS BAS, Actor ClientHit)
 {
-    HxNet_ZoomSuperShockBeamFire(FireMode[Mode]).ApplyBAS(BAS, ClientHit, true);
     ServerStartFire(Mode);
+    HxNet_ZoomSuperShockBeamFire(FireMode[Mode]).ApplyBAS(BAS, ClientHit, true);
 }
 
 simulated function bool StartFire(int Mode)

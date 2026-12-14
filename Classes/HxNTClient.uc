@@ -16,6 +16,7 @@ var bool bLagCompensation;
 
 var private HxWeaponGroup Groups[WEAPON_GROUP_COUNT];
 var private bool bForceStartFireRPCs;
+var private float ForceStartFireThreshold;
 var private bool bClientSideCollisions;
 var private bool bClientUpdated;
 var private bool bReceivedPing;
@@ -179,6 +180,7 @@ simulated function NotifyMutatorInfoReady()
     SetLagCompensationLimit(MutatorInfo.Get("LagCompensationLimit"));
     SetProjectileCompensationLimit(MutatorInfo.Get("ProjectileCompensationLimit"));
     bForceStartFireRPCs = bool(MutatorInfo.Get("bForceStartFireRPCs"));
+    ForceStartFireThreshold = float(MutatorInfo.Get("ForceStartFireThreshold"));
     bClientSideCollisions = bool(MutatorInfo.Get("bClientSideCollisions"));
     InitializeCompensation();
 }
@@ -199,6 +201,9 @@ simulated function NotifyMutatorPropertyChanged(int Index)
         case "bForceStartFireRPCs":
             bForceStartFireRPCs = bool(MutatorInfo.Get("bForceStartFireRPCs"));
             break;
+        case "ForceStartFireThreshold":
+            ForceStartFireThreshold = float(MutatorInfo.Get("ForceStartFireThreshold"));
+            break;
         case "bClientSideCollisions":
             bClientSideCollisions = bool(MutatorInfo.Get("bClientSideCollisions"));
             break;
@@ -208,15 +213,6 @@ simulated function NotifyMutatorPropertyChanged(int Index)
 simulated function ClientSetAllowMultiHit(bool bEnable)
 {
     class'HxNet_ZoomSuperShockBeamFire'.default.bServerAllowMultiHit = bEnable;
-}
-
-simulated final function int GetStopFireTickCount()
-{
-    if (bForceStartFireRPCs)
-    {
-        return 2;
-    }
-    return 0;
 }
 
 simulated final function float GetAveragePing()
@@ -256,6 +252,11 @@ simulated final function float GetProjectileDelay()
 simulated final function bool WantsLagCompensation()
 {
     return bLagCompensation;
+}
+
+simulated final function bool WantsStopFire(float FireInterval)
+{
+    return bForceStartFireRPCs && FireInterval >= ForceStartFireThreshold;
 }
 
 simulated final function bool WantsClientSideCollision()

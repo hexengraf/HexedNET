@@ -8,6 +8,7 @@ var private Rotator BASAim;
 var private bool bUseBAS;
 var private Actor ClientHit;
 var private bool bDoRecon;
+var private bool bClientDelayStopFire;
 var private const class<Weapon> WeaponClass;
 var private HxNTWeaponInfo WeaponInfo;
 
@@ -23,7 +24,7 @@ function bool WantsLagCompensation()
         && Client.WantsLagCompensation();
 }
 
-function bool PrepareBAS(out HxNTWeapon.HxBAS BAS, out int StopTime, optional out Actor Hit)
+function bool PrepareBAS(out HxNTWeapon.HxBAS BAS, optional out Actor Hit)
 {
     local Vector HitLocation;
     local Vector HitNormal;
@@ -45,7 +46,7 @@ function bool PrepareBAS(out HxNTWeapon.HxBAS BAS, out int StopTime, optional ou
             HitLocation, HitNormal, BASStart + Vector(BASAim) * TraceRange, BASStart, true);
         bUseCSC = true;
     }
-    StopTime = Client.GetStopFireTickCount();
+    bClientDelayStopFire = !bFireOnRelease && Client.WantsStopFire(FireRate);
     return bUseCSC;
 }
 
@@ -68,6 +69,10 @@ function ApplyBAS(HxNTWeapon.HxBAS BAS, optional Actor Hit, optional bool bHasHi
         BASAim.Roll = CurrentAim.Roll;
         bUseBAS = HexedNET.IsReasonableBAS(BASStart, BASAim, CurrentStart, CurrentAim);
         RTTDeviation = Client.GetRTTDeviation(Level.TimeSeconds - BAS.Timestamp);
+        if (!bFireOnRelease && HexedNET.WantsStopFire(FireRate))
+        {
+            bServerDelayStopFire = true;
+        }
     }
 }
 
@@ -119,6 +124,16 @@ function DoFireEffect()
         Super.DoFireEffect();
     }
     RTTDeviation = 0;
+}
+
+event ModeDoFire()
+{
+    Super.ModeDoFire();
+    if (bClientDelayStopFire)
+    {
+        bIsFiring = false;
+        bClientDelayStopFire = false;
+    }
 }
 
 final function float GetCompensationTime()

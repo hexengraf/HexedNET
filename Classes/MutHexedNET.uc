@@ -17,6 +17,7 @@ var config int MaxCollisionCheckRate;
 var config int LocationErrorTolerance;
 var config float AngleErrorTolerance;
 var config bool bForceStartFireRPCs;
+var config float ForceStartFireThreshold;
 var config bool bClientSideCollisions;
 var config int PingSpikeTolerance;
 var config bool bRubberbandingFix;
@@ -718,6 +719,11 @@ final function float GetPingSpikeTolerance()
     return (PingSpikeTolerance * Level.TimeDilation) * 0.001;
 }
 
+final function bool WantsStopFire(float FireInterval)
+{
+    return bForceStartFireRPCs && FireInterval >= ForceStartFireThreshold;
+}
+
 final function bool IsReasonableBAS(Vector BASStart,
                                     Rotator BASAim,
                                     Vector CurrentStart,
@@ -843,21 +849,23 @@ defaultproperties
     Properties(4)=(Name="LocationErrorTolerance",Type=HX_PROPERTY_Int,LowerLimit="10",UpperLimit="100")
     Properties(5)=(Name="AngleErrorTolerance",Type=HX_PROPERTY_Float,LowerLimit="-1.0",UpperLimit="1.0")
     Properties(6)=(Name="bForceStartFireRPCs",Type=HX_PROPERTY_Bool)
-    Properties(7)=(Name="bClientSideCollisions",Type=HX_PROPERTY_Bool)
-    Properties(8)=(Name="PingSpikeTolerance",Type=HX_PROPERTY_Int,LowerLimit="5",UpperLimit="500")
-    Properties(9)=(Name="bRubberbandingFix",Type=HX_PROPERTY_Bool)
-    Properties(10)=(Name="bLinkMeshes",Type=HX_PROPERTY_Bool)
+    Properties(7)=(Name="ForceStartFireThreshold",Type=HX_PROPERTY_Float,LowerLimit="0.0",UpperLimit="1.0")
+    Properties(8)=(Name="bClientSideCollisions",Type=HX_PROPERTY_Bool)
+    Properties(9)=(Name="PingSpikeTolerance",Type=HX_PROPERTY_Int,LowerLimit="5",UpperLimit="500")
+    Properties(10)=(Name="bRubberbandingFix",Type=HX_PROPERTY_Bool)
+    Properties(11)=(Name="bLinkMeshes",Type=HX_PROPERTY_Bool)
     DisplayInfo(0)=(Caption="Ping Frequency",Hint="Frequency to send ping packets (pings/second). Lower this value if server connection is saturated.",Step="0.25",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
     DisplayInfo(1)=(Caption="Lag Compensation Limit",Hint="Global lag compensation limit (in milliseconds).",Step="10",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_Medium)
     DisplayInfo(2)=(Caption="Projectile Compensation Limit",Hint="Projectile-specific lag compensation limit (in milliseconds).",Step="10",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_Medium)
     DisplayInfo(3)=(Caption="Max. Collision Check Rate",Hint="Maximum rate to check for projectile collisions during server-side forwarding. The actual rate is the minimum between this value and the server's tick rate.",Step="5",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(4)=(Section="Boosted Aim Synchronization (BAS)",Caption="Location Error Tolerance",Hint="Maximum acceptable difference between BAS location and current server location (in unreal units).",Step="1",Dependency="bBoostedAimSynchronization",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(5)=(Section="Boosted Aim Synchronization (BAS)",Caption="Angle Error Tolerance",Hint="Maximum acceptable difference between BAS rotation and current server rotation (-1.0 = unrestrained, 0.0 = 90 degrees, 1.0 = perfectly aligned).",Step="0.25",Dependency="bBoostedAimSynchronization",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(6)=(Section="Boosted Aim Synchronization (BAS)",Caption="Force Start Fire RPCs",Hint="Force a new start fire RPC for every shot while holding the fire button. If disabled, BAS is only applied to the first shot while holding fire.",Dependency="bBoostedAimSynchronization",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(7)=(Section="Boosted Aim Synchronization (BAS)",Caption="Evaluate Client-Side Collisions",Hint="Execute client-side collision detection and add the result to BAS. The server decides if the collision is valid. Only applies to hitscan weapons.",Dependency="bBoostedAimSynchronization",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_Medium)
-    DisplayInfo(8)=(Section="Boosted Aim Synchronization (BAS)",Caption="Ping Spike Tolerance",Hint="Maximum acceptable ping spike (in milliseconds) when validating client-side collisions.",Step="1",Dependency="bBoostedAimSynchronization",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(9)=(Section="Miscellaneous",Caption="Backport Rubberbanding Fix",Hint="Backport OldUnreal's rubberbanding fix. Applied on restart/map change.",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(10)=(Section="Miscellaneous",Caption="Link Meshes",Hint="Link meshes for collision detection. Disable this if experiencing crashes.",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
+    DisplayInfo(4)=(Section="Boosted Aim Synchronization (BAS)",Caption="Location Error Tolerance",Hint="Maximum acceptable difference between BAS location and current server location (in unreal units).",Step="1",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
+    DisplayInfo(5)=(Section="Boosted Aim Synchronization (BAS)",Caption="Angle Error Tolerance",Hint="Maximum acceptable difference between BAS rotation and current server rotation (-1.0 = unrestrained, 0.0 = 90 degrees, 1.0 = perfectly aligned).",Step="0.25",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
+    DisplayInfo(6)=(Section="Boosted Aim Synchronization (BAS)",Caption="Force Start Fire RPCs",Hint="Force a new start fire RPC for every shot while holding the fire button. If disabled, BAS is only applied to the first shot while holding fire.",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
+    DisplayInfo(7)=(Section="Boosted Aim Synchronization (BAS)",Caption="Force Start Fire Threshold",Hint="Disable force start fire RPCs for fire modes that have a fire interval lower than this value.",Dependency="bForceStartFireRPCs",Step="0.05",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
+    DisplayInfo(8)=(Section="Boosted Aim Synchronization (BAS)",Caption="Evaluate Client-Side Collisions",Hint="Execute client-side collision detection and add the result to BAS. The server decides if the collision is valid. Only applies to hitscan weapons.",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_Medium)
+    DisplayInfo(9)=(Section="Boosted Aim Synchronization (BAS)",Caption="Ping Spike Tolerance",Hint="Maximum acceptable ping spike (in milliseconds) when validating client-side collisions.",Dependency="bClientSideCollisions",Step="1",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
+    DisplayInfo(10)=(Section="Miscellaneous",Caption="Backport Rubberbanding Fix",Hint="Backport OldUnreal's rubberbanding fix. Applied on restart/map change.",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
+    DisplayInfo(11)=(Section="Miscellaneous",Caption="Link Meshes",Hint="Link meshes for collision detection. Disable this if experiencing crashes.",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
     ConfigClasses(0)=class'HxNetcodeConfig'
     Priority=64
     ClassOverrides(0)=(TargetClass=class'AssaultRifle',NETClass=class'HxNet_AssaultRifle')
@@ -880,6 +888,7 @@ defaultproperties
     LocationErrorTolerance=36
     AngleErrorTolerance=-0.5
     bForceStartFireRPCs=true
+    ForceStartFireThreshold=0.1
     bClientSideCollisions=true
     PingSpikeTolerance=60
     bRubberbandingFix=false

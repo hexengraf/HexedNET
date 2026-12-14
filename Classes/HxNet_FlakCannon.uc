@@ -5,7 +5,6 @@ class HxNet_FlakCannon extends FlakCannon
     CacheExempt;
 
 var private HxNTClient Client;
-var private int StopTime[2];
 
 replication
 {
@@ -17,18 +16,6 @@ simulated function bool WantsLagCompensation()
 {
     return class'HxNTWeapon'.static.ValidateClient(Level, Instigator, Client)
         && Client.WantsLagCompensation();
-}
-
-simulated event WeaponTick(float DT)
-{
-    Super.WeaponTick(DT);
-    class'HxNTWeapon'.static.CheckStopFire(Self, StopTime[0], StopTime[1]);
-}
-
-simulated event ClientStopFire(int Mode)
-{
-    Super.ClientStopFire(Mode);
-    StopTime[Mode] = 0;
 }
 
 simulated event ClientStartFire(int Mode)
@@ -43,11 +30,11 @@ simulated event ClientStartFire(int Mode)
         {
             if (HxNet_FlakFire(FireMode[Mode]) != None)
             {
-                HxNet_FlakFire(FireMode[Mode]).PrepareBAS(BAS, StopTime[Mode]);
+                HxNet_FlakFire(FireMode[Mode]).PrepareBAS(BAS);
             }
             else
             {
-                HxNet_FlakAltFire(FireMode[Mode]).PrepareBAS(BAS, StopTime[Mode]);
+                HxNet_FlakAltFire(FireMode[Mode]).PrepareBAS(BAS);
             }
             ServerStartFireBAS(Mode, BAS);
         }
@@ -60,6 +47,7 @@ simulated event ClientStartFire(int Mode)
 
 function ServerStartFireBAS(byte Mode, HxNTWeapon.HxBAS BAS)
 {
+    ServerStartFire(Mode);
     if (HxNet_FlakFire(FireMode[Mode]) != None)
     {
         HxNet_FlakFire(FireMode[Mode]).ApplyBAS(BAS);
@@ -68,7 +56,6 @@ function ServerStartFireBAS(byte Mode, HxNTWeapon.HxBAS BAS)
     {
         HxNet_FlakAltFire(FireMode[Mode]).ApplyBAS(BAS);
     }
-    ServerStartFire(Mode);
 }
 
 simulated function bool StartFire(int Mode)

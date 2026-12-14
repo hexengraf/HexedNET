@@ -7,6 +7,7 @@ var private Rotator BASAim;
 var private float ProjectileDelayTimer;
 var private bool bUseBAS;
 var private bool bIsDelayed;
+var private bool bClientDelayStopFire;
 var private const class<Weapon> WeaponClass;
 var private HxNTWeaponInfo WeaponInfo;
 
@@ -39,7 +40,7 @@ function ApplyTimestamp(float Timestamp)
     }
 }
 
-function PrepareBAS(out HxNTWeapon.HxBAS BAS, optional out int StopTime, optional bool bSkipSync)
+function PrepareBAS(out HxNTWeapon.HxBAS BAS)
 {
     BASStart = Instigator.Location + Instigator.EyePosition();
     BASAim = AdjustAim(BASStart, AimError);
@@ -48,17 +49,17 @@ function PrepareBAS(out HxNTWeapon.HxBAS BAS, optional out int StopTime, optiona
     BAS.Z = BASStart.Z;
     BAS.Aim = (BASAim.Yaw << 16) | (BASAim.Pitch & 65535);
     BAS.Timestamp = Client.GetReferenceTimestamp();
-    if (!bSkipSync)
+    if (!bFireOnRelease)
     {
         WeaponInfo = Client.SynchronizeRandomness(WeaponClass, BAS.Timestamp);
+        bClientDelayStopFire = Client.WantsStopFire(FireRate);
     }
     bUseBAS = true;
     bEarlyFireEffect = true;
     DoPredictedFireEffect();
-    StopTime = Client.GetStopFireTickCount();
 }
 
-function ApplyBAS(HxNTWeapon.HxBAS BAS, optional bool bSkipSync)
+function ApplyBAS(HxNTWeapon.HxBAS BAS)
 {
     local Rotator CurrentAim;
     local Vector CurrentStart;
@@ -70,9 +71,13 @@ function ApplyBAS(HxNTWeapon.HxBAS BAS, optional bool bSkipSync)
         BASStart.Z = BAS.Z;
         BASAim.Yaw = BAS.Aim >>> 16;
         BASAim.Pitch = BAS.Aim & 65535;
-        if (!bSkipSync)
+        if (!bFireOnRelease)
         {
             WeaponInfo = Client.SynchronizeRandomness(WeaponClass, BAS.Timestamp);
+            if (HexedNET.WantsStopFire(FireRate))
+            {
+                bServerDelayStopFire = true;
+            }
         }
         CurrentStart = Instigator.Location + Instigator.EyePosition();
         CurrentAim = AdjustAim(CurrentStart, AimError);
@@ -133,6 +138,16 @@ function DoPredictedFireEffect()
     else
     {
         DoFireEffect();
+    }
+}
+
+event ModeDoFire()
+{
+    Super.ModeDoFire();
+    if (bClientDelayStopFire)
+    {
+        bIsFiring = false;
+        bClientDelayStopFire = false;
     }
 }
 

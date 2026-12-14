@@ -5,7 +5,6 @@ class HxNet_LinkGun extends LinkGun
     CacheExempt;
 
 var private HxNTClient Client;
-var private int StopTime[2];
 
 replication
 {
@@ -19,18 +18,6 @@ simulated function bool WantsLagCompensation()
         && Client.WantsLagCompensation();
 }
 
-simulated event WeaponTick(float DT)
-{
-    Super.WeaponTick(DT);
-    class'HxNTWeapon'.static.CheckStopFire(Self, StopTime[0], StopTime[1]);
-}
-
-simulated event ClientStopFire(int Mode)
-{
-    Super.ClientStopFire(Mode);
-    StopTime[Mode] = 0;
-}
-
 simulated event ClientStartFire(int Mode)
 {
     local HxNTWeapon.HxBAS BAS;
@@ -41,7 +28,7 @@ simulated event ClientStartFire(int Mode)
     {
         if (HxNet_LinkAltFire(FireMode[Mode]) != None && WantsLagCompensation())
         {
-            HxNet_LinkAltFire(FireMode[Mode]).PrepareBAS(BAS, StopTime[Mode]);
+            HxNet_LinkAltFire(FireMode[Mode]).PrepareBAS(BAS);
             ServerStartFireBAS(Mode, BAS);
         }
         else
@@ -53,8 +40,8 @@ simulated event ClientStartFire(int Mode)
 
 function ServerStartFireBAS(byte Mode, HxNTWeapon.HxBAS BAS)
 {
-    HxNet_LinkAltFire(FireMode[Mode]).ApplyBAS(BAS);
     ServerStartFire(Mode);
+    HxNet_LinkAltFire(FireMode[Mode]).ApplyBAS(BAS);
 }
 
 simulated function bool StartFire(int Mode)

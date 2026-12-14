@@ -62,30 +62,6 @@ static function bool ValidateClient(LevelInfo Level,
     return Client != None;
 }
 
-static final function CheckStopFire(Weapon W, out int StopTime, out int AltStopFireTime)
-{
-    if (W.Level.Role == ROLE_Authority)
-    {
-        return;
-    }
-    if (StopTime > 0)
-    {
-        --StopTime;
-        if (StopTime == 0 && W.Instigator.Controller.bFire > 0 && W.FireMode[0].bIsFiring)
-        {
-            W.ClientStopFire(0);
-        }
-    }
-    if (AltStopFireTime > 0)
-    {
-        --AltStopFireTime;
-        if (AltStopFireTime == 0 && W.Instigator.Controller.bAltFire > 0 && W.FireMode[1].bIsFiring)
-        {
-            W.ClientStopFire(1);
-        }
-    }
-}
-
 static function InstantFireTrace(MutHexedNET HexedNET,
                                  InstantFire WF,
                                  Vector Start,
