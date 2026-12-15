@@ -221,6 +221,52 @@ function Pawn GetTracked(out Vector HitLocation)
     return Tracked;
 }
 
+// TODO: TELEPORTS! Both here and in Rewind() we should take teleports into account.
+// Requires additional logic to track the snapshot where a teleport occurred
+// Is checking Tracked.bJustTeleported enough?
+function bool IsReasonablePastLocation(Vector Expected, float SpaceToleranceSq, float TimeTolerance)
+{
+    local Vector Diff;
+    local Vector Delta;
+    local float DeltaSizeSq;
+    local float TemporalLimit;
+    local int i;
+
+    if (Snapshots.Length > 0)
+    {
+        TemporalLimit = Level.TimeSeconds - TimeTolerance;
+        i = Snapshots.Length - 1;
+        if (Snapshots[i].Timestamp < TemporalLimit)
+        {
+            return false;
+        }
+        Diff = Expected - Snapshots[i].Location;
+        if (Diff dot Diff <= SpaceToleranceSq)
+        {
+            return true;
+        }
+        for (i = Snapshots.Length - 2; i >= 0; --i)
+        {
+            Diff = Expected - Snapshots[i].Location;
+            Delta = Snapshots[i + 1].Location - Snapshots[i].Location;
+            DeltaSizeSq = Delta dot Delta;
+            if (DeltaSizeSq > 0)
+            {
+                Diff -= Delta * FClamp((Diff dot Delta) / DeltaSizeSq, 0.0, 1.0);
+            }
+            if (Diff dot Diff <= SpaceToleranceSq)
+            {
+                return true;
+            }
+            if (Snapshots[i].Timestamp < TemporalLimit)
+            {
+                break;
+            }
+        }
+    }
+    return false;
+}
+
 final function int FindLowerBound(float Timestamp)
 {
     local int Result;
