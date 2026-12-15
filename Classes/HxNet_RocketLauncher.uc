@@ -58,22 +58,22 @@ simulated event ClientStartFire(int Mode)
     local HxNTWeapon.HxBAS BAS;
     local int OtherMode;
 
-	if (RocketMultiFire(FireMode[Mode]) != None)
-	{
-		SetTightSpread(false);
-	}
+    if (RocketMultiFire(FireMode[Mode]) != None)
+    {
+        SetTightSpread(false);
+    }
     else
     {
         OtherMode = int(Mode == 0);
-		if (FireMode[OtherMode].bIsFiring || (FireMode[OtherMode].NextFireTime > Level.TimeSeconds))
-		{
-			if (FireMode[OtherMode].Load > 0)
+        if (FireMode[OtherMode].bIsFiring || (FireMode[OtherMode].NextFireTime > Level.TimeSeconds))
+        {
+            if (FireMode[OtherMode].Load > 0)
             {
-				SetTightSpread(true);
+                SetTightSpread(true);
             }
-			return;
-		}
-	}
+            return;
+        }
+    }
     if (!Pawn(Owner).Controller.IsInState('GameEnded')
         && !Pawn(Owner).Controller.IsInState('RoundEnded')
         && StartFire(Mode) && Role < ROLE_Authority)
