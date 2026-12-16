@@ -224,7 +224,11 @@ function Pawn GetTracked(out Vector HitLocation)
 // TODO: TELEPORTS! Both here and in Rewind() we should take teleports into account.
 // Requires additional logic to track the snapshot where a teleport occurred
 // Is checking Tracked.bJustTeleported enough?
-function bool IsReasonablePastLocation(Vector Expected, float SpaceToleranceSq, float TimeTolerance)
+function bool IsReasonableBAS(Vector BASStart,
+                              Vector BASDir,
+                              float SpaceToleranceSq,
+                              float AngleTolerance,
+                              float TimeTolerance)
 {
     local Vector Diff;
     local Vector Delta;
@@ -240,21 +244,24 @@ function bool IsReasonablePastLocation(Vector Expected, float SpaceToleranceSq, 
         {
             return false;
         }
-        Diff = Expected - Snapshots[i].Location;
-        if (Diff dot Diff <= SpaceToleranceSq)
+        Diff = BASStart - Snapshots[i].Location;
+        if (Diff dot Diff <= SpaceToleranceSq
+            && BASDir dot Vector(Snapshots[i].Rotation) >= AngleTolerance)
         {
             return true;
         }
         for (i = Snapshots.Length - 2; i >= 0; --i)
         {
-            Diff = Expected - Snapshots[i].Location;
+            Diff = BASStart - Snapshots[i].Location;
             Delta = Snapshots[i + 1].Location - Snapshots[i].Location;
             DeltaSizeSq = Delta dot Delta;
             if (DeltaSizeSq > 0)
             {
                 Diff -= Delta * FClamp((Diff dot Delta) / DeltaSizeSq, 0.0, 1.0);
             }
-            if (Diff dot Diff <= SpaceToleranceSq)
+            if (Diff dot Diff <= SpaceToleranceSq
+                && (BASDir dot Vector(Snapshots[i + 1].Rotation) >= AngleTolerance
+                    || BASDir dot Vector(Snapshots[i].Rotation) >= AngleTolerance))
             {
                 return true;
             }

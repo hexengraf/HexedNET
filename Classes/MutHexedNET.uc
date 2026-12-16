@@ -738,34 +738,35 @@ final function bool IsReasonableBAS(Pawn Instigator,
 {
     local HxNTPawnTracker Tracker;
     local Vector Diff;
+    local Vector BASDir;
     local float SpaceToleranceSq;
     local float TimeTolerance;
+    local bool bAimOk;
 
-    // TODO: is it worth evaluating the BAS angle against past snapshots?
-    // Default tolerance is currently so lenient that it probably doesn't matter, but with tighter
-    // tolerances it could make a difference.
-    if (Vector(BASAim) dot Vector(CurrentAim) < AngleErrorTolerance)
-    {
-        return false;
-    }
     Diff = BASStart - CurrentStart;
     SpaceToleranceSq = LocationErrorTolerance * LocationErrorTolerance;
-    if  (Diff dot Diff <= SpaceToleranceSq)
+    BASDir = Vector(BASAim);
+    bAimOk = BASDir dot Vector(CurrentAim) >= AngleErrorTolerance;
+    if  (bAimOk && Diff dot Diff <= SpaceToleranceSq)
     {
         return true;
     }
     if (Instigator != None)
     {
         TimeTolerance = GetTemporalErrorTolerance();
-        if (IsReasonableFutureLocation(Instigator, Diff, SpaceToleranceSq, TimeTolerance))
+        if (bAimOk && IsReasonableFutureLocation(Instigator, Diff, SpaceToleranceSq, TimeTolerance))
         {
             return true;
         }
         Tracker = FindPawnTracker(Instigator);
         if (Tracker != None)
         {
-            return Tracker.IsReasonablePastLocation(
-                Diff + Instigator.Location, SpaceToleranceSq, TimeTolerance);
+            return Tracker.IsReasonableBAS(
+                Diff + Instigator.Location,
+                BASDir,
+                SpaceToleranceSq,
+                AngleErrorTolerance,
+                TimeTolerance);
         }
     }
     return false;
@@ -920,7 +921,7 @@ defaultproperties
     DisplayInfo(3)=(Caption="Max. Collision Check Rate",Hint="Maximum rate to check for projectile collisions during server-side forwarding. The actual rate is the minimum between this value and the server's tick rate.",Step="5",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
     DisplayInfo(4)=(Section="Boosted Aim Synchronization (BAS)",Caption="Location Error Tolerance",Hint="Maximum acceptable difference between BAS location and server location (in unreal units).",Step="1",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
     DisplayInfo(5)=(Section="Boosted Aim Synchronization (BAS)",Caption="Angle Error Tolerance",Hint="Maximum acceptable difference between BAS rotation and current server rotation (-1.0 = unrestrained, 0.0 = 90 degrees, 1.0 = perfectly aligned).",Step="0.25",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(6)=(Section="Boosted Aim Synchronization (BAS)",Caption="Temporal Error Tolerance",Hint="Limit how far in the past a BAS location can be validated (in milliseconds). This value is capped by half the lag compensation limit.",Step="10",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
+    DisplayInfo(6)=(Section="Boosted Aim Synchronization (BAS)",Caption="Temporal Error Tolerance",Hint="Limit how far in the past or future a BAS location can be validated (in milliseconds). This value is capped by half the lag compensation limit.",Step="10",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
     DisplayInfo(7)=(Section="Boosted Aim Synchronization (BAS)",Caption="Force Start Fire RPCs",Hint="Force a new start fire RPC for every shot while holding the fire button. If disabled, BAS is only applied to the first shot while holding fire.",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
     DisplayInfo(8)=(Section="Boosted Aim Synchronization (BAS)",Caption="Force Start Fire Threshold",Hint="Disable force start fire RPCs for fire modes that have a fire interval lower than this value.",Dependency="bForceStartFireRPCs",Step="0.05",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
     DisplayInfo(9)=(Section="Boosted Aim Synchronization (BAS)",Caption="Evaluate Client-Side Collisions",Hint="Execute client-side collision detection and add the result to BAS. The server decides if the collision is valid. Only applies to hitscan weapons.",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_Medium)
