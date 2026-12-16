@@ -30,7 +30,8 @@ function bool PrepareBAS(out HxNTWeapon.HxBAS BAS, optional out Actor Hit)
     local Vector HitNormal;
     local bool bUseCSC;
 
-    GetStartAndAim(BASStart, BASAim);
+    BASStart = Instigator.Location + Instigator.EyePosition();
+    BASAim = AdjustAim(BASStart, AimError);
     BAS.X = BASStart.X;
     BAS.Y = BASStart.Y;
     BAS.Z = BASStart.Z;
@@ -65,7 +66,8 @@ function ApplyBAS(HxNTWeapon.HxBAS BAS, optional Actor Hit, optional bool bHasHi
         WeaponInfo = Client.SynchronizeRandomness(WeaponClass, BAS.Timestamp);
         ClientHit = Hit;
         bDoRecon = bHasHit;
-        GetStartAndAim(CurrentStart, CurrentAim);
+        CurrentStart = Instigator.Location + Instigator.EyePosition();
+        CurrentAim = AdjustAim(CurrentStart, AimError);
         BASAim.Roll = CurrentAim.Roll;
         bUseBAS = HexedNET.IsReasonableBAS(Instigator, BASStart, BASAim, CurrentStart, CurrentAim);
         RTTDeviation = Client.GetRTTDeviation(Level.TimeSeconds - BAS.Timestamp);
@@ -109,9 +111,10 @@ function DoFireEffect()
     {
         if (!bUseBAS)
         {
-            GetStartAndAim(BASStart, BASAim);
+            BASStart = Instigator.Location + Instigator.EyePosition();
+            BASAim = AdjustAim(BASStart, AimError);
         }
-        BASAim = Rotator(ApplySpread(Vector(BASAim)));
+        ApplyWeaponOffsetAndSpread();
         if (Level.NetMode != NM_Client || bClientFireEffect)
         {
             Instigator.MakeNoise(1.0);

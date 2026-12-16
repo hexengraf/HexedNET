@@ -947,7 +947,7 @@ defaultproperties
     LagCompensationLimit=300
     ProjectileCompensationLimit=125
     MaxCollisionCheckRate=90
-    LocationErrorTolerance=46
+    LocationErrorTolerance=36
     AngleErrorTolerance=-0.5
     TemporalErrorTolerance=50
     bForceStartFireRPCs=true

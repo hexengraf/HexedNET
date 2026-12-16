@@ -87,15 +87,11 @@ function DoTrace(Vector Start, Rotator Dir)
     }
 }
 
-function GetStartAndAim(out Vector Start, out Rotator Aim)
+function ApplyWeaponOffsetAndSpread()
 {
-    Start = Instigator.Location + Instigator.EyePosition();
-    Aim = AdjustAim(Start, AimError);
-}
-
-function Vector ApplySpread(Vector Aim)
-{
-    return Aim + WeaponInfo.Generator.RandVect() * WeaponInfo.Generator.RandFloat() * Spread;
+    BASAim = Rotator(
+        Vector(BASAim)
+        + WeaponInfo.Generator.RandVect() * WeaponInfo.Generator.RandFloat() * Spread);
 }
 
 defaultproperties

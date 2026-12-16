@@ -34,26 +34,22 @@ function DoTrace(Vector Start, Rotator Dir)
     }
 }
 
-function GetStartAndAim(out Vector Start, out Rotator Aim)
+function ApplyWeaponOffsetAndSpread()
 {
     local Vector X;
     local Vector Y;
     local Vector Z;
 
-    Start = Instigator.Location + Instigator.EyePosition();
-    Aim = AdjustAim(Start, AimError);
-    Weapon.GetViewAxes(X, Y, Z);
-    Start += X * class'ShockProjFire'.Default.ProjSpawnOffset.X;
+    GetAxes(BASAim, X, Y, Z);
+    BASStart += X * class'ShockProjFire'.Default.ProjSpawnOffset.X;
     if (!Weapon.WeaponCentered())
     {
-        Start += Weapon.Hand * Y * class'ShockProjFire'.Default.ProjSpawnOffset.Y
+        BASStart += Weapon.Hand * Y * class'ShockProjFire'.Default.ProjSpawnOffset.Y
             + Z * class'ShockProjFire'.Default.ProjSpawnOffset.Z;
     }
-}
-
-function Vector ApplySpread(Vector Aim)
-{
-    return Aim + WeaponInfo.Generator.RandVect() * WeaponInfo.Generator.RandFloat() * Spread;
+    BASAim = Rotator(
+        Vector(BASAim)
+        + WeaponInfo.Generator.RandVect() * WeaponInfo.Generator.RandFloat() * Spread);
 }
 
 defaultproperties
