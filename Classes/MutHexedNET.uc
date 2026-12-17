@@ -283,7 +283,7 @@ function Actor RewoundTrace(Weapon Weapon,
                             Vector Start,
                             optional Vector Extent,
                             optional bool bHitInstigator,
-                            optional Vector PastLocation)
+                            optional out Vector PastLocation)
 {
     local Actor Hit;
     local Actor Tracked;
@@ -322,7 +322,7 @@ function Actor ReconTrace(Weapon Weapon,
                           Vector Start,
                           float CompensationTime,
                           Actor Expected,
-                          optional Vector PastLocation)
+                          optional out Vector PastLocation)
 {
     local Actor Hit;
     local Actor Other;
