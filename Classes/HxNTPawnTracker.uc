@@ -11,10 +11,6 @@ struct PawnHistoryElement
 var Pawn Tracked;
 var private MutHexedNET HexedNET;
 var private array<PawnHistoryElement> Snapshots;
-var private float DefaultCollisionRadius;
-var private float DefaultCollisionHeight;
-var private float CrouchRadius;
-var private float CrouchHeight;
 var private bool bCrouched;
 
 function PostBeginPlay()
@@ -25,18 +21,9 @@ function PostBeginPlay()
 
 function SetTracked(Pawn P)
 {
-    if (P == None)
-    {
-        Warn("PawnCopy spawned without proper pawn");
-        return;
-    }
     Tracked = P;
     SetOwner(Tracked);
     bUseCylinderCollision = Tracked.bUseCylinderCollision;
-    DefaultCollisionRadius = Tracked.default.CollisionRadius;
-    DefaultCollisionHeight = Tracked.default.CollisionHeight;
-    CrouchHeight = Tracked.CrouchHeight;
-    CrouchRadius = Tracked.CrouchRadius;
     bCrouched = Tracked.bIsCrouched;
     if (!bUseCylinderCollision)
     {
@@ -49,52 +36,32 @@ function SetTracked(Pawn P)
             LinkMesh(Tracked.Mesh);
         }
         // for weapon pawn, we need the vehicle's collision radius, not the turret
-        if(ONSWeaponPawn(Tracked) != None)
+        // Check if the VehicleBase actually exists before accessing its properties
+        if (ONSWeaponPawn(Tracked) != None && ONSWeaponPawn(Tracked).VehicleBase != None)
         {
-            // Check if the VehicleBase actually exists before accessing its properties
-            if (ONSWeaponPawn(Tracked).VehicleBase != None)
-            {
-                SetCollisionSize(
-                    ONSWeaponPawn(Tracked).VehicleBase.CollisionRadius,
-                    ONSWeaponPawn(Tracked).VehicleBase.CollisionHeight);
-            }
-            else
-            {
-                // Fallback to the turret's own collision if VehicleBase is missing
-                SetCollisionSize(Tracked.CollisionRadius, Tracked.CollisionHeight);
-            }
+            SetCollisionSize(
+                ONSWeaponPawn(Tracked).VehicleBase.CollisionRadius,
+                ONSWeaponPawn(Tracked).VehicleBase.CollisionHeight);
+        }
+        else
+        {
+            SetCollisionSize(Tracked.CollisionRadius, Tracked.CollisionHeight);
         }
     }
     else
     {
-        SetCollisionSize(Tracked.CollisionRadius, Tracked.CollisionHeight);
-    }
-}
-
-function GoToPawn()
-{
-    if (Tracked != None)
-    {
-        SetLocation(Tracked.Location);
-        SetCollisionSize(Tracked.CollisionRadius, Tracked.CollisionHeight);
-        if (bUseCylinderCollision)
+        if (Mesh != None)
         {
-            if (!bCrouched && Tracked.bIsCrouched)
-            {
-                SetCollisionSize(CrouchRadius, CrouchHeight);
-                bCrouched = true;
-            }
-            else if (bCrouched && !Tracked.bIsCrouched)
-            {
-                SetCollisionSize(DefaultCollisionRadius, DefaultCollisionHeight);
-                bCrouched = false;
-            }
+            LinkMesh(None);
         }
-        SetCollision(true);
+        SetCollisionSize(Tracked.CollisionRadius, Tracked.CollisionHeight);
     }
+    // TODO: this is a full wipe of history on vehicle enter/exit, we might want to adapt rewind
+    // in the future to gracefully transition between pawn <-> vehicle.
+    Snapshots.Length = 0;
 }
 
-function Rewind(float CompensationTime)
+final function Rewind(float CompensationTime)
 {
     local float TargetTimestamp;
     local float Alpha;
@@ -109,49 +76,28 @@ function Rewind(float CompensationTime)
     SetCollision(false);
     if (Snapshots.Length == 0 || Snapshots[Snapshots.Length - 1].Timestamp < TargetTimestamp)
     {
-        GoToPawn();
-        return;
-    }
-    Lo = FindLowerBound(TargetTimestamp);
-    if (Snapshots.Length > 1 && Snapshots[Lo].Timestamp < TargetTimestamp)
-    {
-        Up = Lo + 1;
-        if (bUseCylinderCollision)
-        {
-            if (!bCrouched && Snapshots[Up].bCrouched && Snapshots[Lo].bCrouched)
-            {
-                SetCollisionSize(CrouchRadius, CrouchHeight);
-                bCrouched = true;
-            }
-            else if (bCrouched && (!Snapshots[Up].bCrouched || !Snapshots[Lo].bCrouched))
-            {
-                SetCollisionSize(DefaultCollisionRadius, DefaultCollisionHeight);
-                bCrouched = false;
-            }
-        }
-        Alpha = GetAlpha(TargetTimestamp, Snapshots[Lo].Timestamp, Snapshots[Up].Timestamp);
-        SetLocation(
-            Snapshots[Up].Location + Alpha * (Snapshots[Lo].Location - Snapshots[Up].Location));
-        // TODO: interpolate rotation?
-        SetRotation(Snapshots[Up].Rotation);
+        SetLocation(Tracked.Location);
+        SetRotation(Tracked.Rotation);
+        SetCrouched(Tracked.bIsCrouched);
     }
     else
     {
-        // FixMe: This shouldn't need to be set unless it changes
-        if (Snapshots[Lo].bCrouched)
+        Lo = FindLowerBound(TargetTimestamp);
+        if (Snapshots.Length > 1 && Snapshots[Lo].Timestamp < TargetTimestamp)
         {
-            SetCollisionSize(CrouchRadius, CrouchHeight);
+            Up = Lo + 1;
+            Alpha = GetAlpha(TargetTimestamp, Snapshots[Lo].Timestamp, Snapshots[Up].Timestamp);
+            SetLocation(
+                Snapshots[Up].Location + Alpha * (Snapshots[Lo].Location - Snapshots[Up].Location));
+            // TODO: interpolate rotation?
+            SetRotation(Snapshots[Up].Rotation);
         }
-        else if (Tracked.IsA('xPawn'))
+        else
         {
-            SetCollisionSize(DefaultCollisionRadius, DefaultCollisionHeight);
+            SetLocation(Snapshots[Lo].Location);
+            SetRotation(Snapshots[Lo].Rotation);
         }
-        else if (bUseCylinderCollision)
-        {
-            SetCollisionSize(Tracked.CollisionRadius, Tracked.CollisionHeight);
-        }
-        SetLocation(Snapshots[Lo].Location);
-        SetRotation(Snapshots[Lo].Rotation);
+        SetCrouched(Snapshots[Lo].bCrouched);
     }
     // More comments from WSUTComp:
     // Without LinkMesh enabled, this logic will not let you hit the vehicle if the main seat is
@@ -166,9 +112,25 @@ function Rewind(float CompensationTime)
     }
 }
 
-function UndoRewind()
+final function UndoRewind()
 {
     SetCollision(false);
+}
+
+final function SetCrouched(bool bNewCrouched)
+{
+    if (bUseCylinderCollision && bCrouched != bNewCrouched)
+    {
+        bCrouched = bNewCrouched;
+        if (bCrouched)
+        {
+            SetCollisionSize(Tracked.CrouchRadius, Tracked.CrouchHeight);
+        }
+        else
+        {
+            SetCollisionSize(Tracked.default.CollisionRadius, Tracked.default.CollisionHeight);
+        }
+    }
 }
 
 event TakeDamage(int Damage,

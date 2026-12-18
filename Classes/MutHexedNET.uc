@@ -96,7 +96,7 @@ function DriverEnteredVehicle(Vehicle V, Pawn P)
     local HxNTPawnTracker Tracker;
 
     Tracker = FindPawnTracker(P);
-    if (Tracker != None)
+    if (Tracker != None && V != None)
     {
         Tracker.SetTracked(V);
     }
@@ -108,7 +108,7 @@ function DriverLeftVehicle(Vehicle V, Pawn P)
     local HxNTPawnTracker Tracker;
 
     Tracker = FindPawnTracker(V);
-    if (Tracker != None)
+    if (Tracker != None && P != None)
     {
         Tracker.SetTracked(P);
     }
