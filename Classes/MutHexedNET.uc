@@ -16,11 +16,12 @@ var config int ProjectileCompensationLimit;
 var config int MaxCollisionCheckRate;
 var config bool bForceStartFireRPCs;
 var config float ForceStartFireThreshold;
-var config int LocationErrorTolerance;
-var config float AngleErrorTolerance;
-var config int TemporalErrorTolerance;
+var config int BASLocationTolerance;
+var config float BASAngleTolerance;
+var config int BASTemporalTolerance;
 var config bool bClientSideCollisions;
-var config int PingSpikeTolerance;
+var config float CSCSpatialTolerance;
+var config int CSCTemporalTolerance;
 var config bool bRubberbandingFix;
 var config bool bLinkMeshes;
 
@@ -315,6 +316,50 @@ function Actor RewoundTrace(Weapon Weapon,
     return Hit;
 }
 
+function Actor RewoundTraceMatch(Weapon Weapon,
+                                 out Vector HitLocation,
+                                 out Vector HitNormal,
+                                 Vector End,
+                                 Vector Start,
+                                 Actor Expected,
+                                 optional out Vector PastLocation)
+{
+    local Actor Hit;
+    local Actor Tracked;
+
+    foreach TraceActors(class'Actor', Hit, HitLocation, HitNormal, End, Start)
+    {
+        if (Hit.IsA('HxNTPawnTracker'))
+        {
+            PastLocation = HitLocation;
+            Tracked = HxNTPawnTracker(Hit).GetTracked(HitLocation);
+            if (Tracked != None && Tracked != Weapon.Instigator
+                && (Expected == Tracked || !CanBypassHit(Hit, End, Start, CSCSpatialTolerance)))
+            {
+                Hit = Tracked;
+                break;
+            }
+        }
+        else if (Hit.IsA('HxNTProjectileTracker'))
+        {
+            PastLocation = HitLocation;
+            Tracked = HxNTProjectileTracker(Hit).GetTracked(HitLocation);
+            if (Tracked != None
+                && (Expected == Tracked || !CanBypassHit(Hit, End, Start, CSCSpatialTolerance)))
+            {
+                Hit = Tracked;
+                break;
+            }
+        }
+        else if ((Hit.bBlockActors || Hit.bProjTarget || Hit.bWorldGeometry) && !IsTracked(Hit))
+        {
+            PastLocation = HitLocation;
+            break;
+        }
+    }
+    return Hit;
+}
+
 function Actor ReconTrace(Weapon Weapon,
                           out Vector HitLocation,
                           out Vector HitNormal,
@@ -326,6 +371,7 @@ function Actor ReconTrace(Weapon Weapon,
 {
     local Actor Hit;
     local Actor Other;
+    local Vector SavedPastLocation;
     local Vector SavedHitLocation;
     local Vector SavedHitNormal;
     local float OlderTime;
@@ -337,13 +383,14 @@ function Actor ReconTrace(Weapon Weapon,
     local int i;
 
     Rewind(CompensationTime);
-    Hit = RewoundTrace(Weapon, HitLocation, HitNormal, End, Start,,, PastLocation);
+    Hit = RewoundTraceMatch(Weapon, HitLocation, HitNormal, End, Start, Expected, PastLocation);
     if (Hit != Expected
         && ((Expected != None && IsTracked(Expected)) || (Hit != None && IsTracked(Hit))))
     {
+        SavedPastLocation = PastLocation;
         SavedHitLocation = HitLocation;
         SavedHitNormal = HitNormal;
-        OlderLimit = GetPingSpikeTolerance();
+        OlderLimit = CSCTemporalTolerance * Level.TimeDilation * 0.001;
         TimeStep = FMin(AvgDT, OlderLimit * 0.5);
         StepCount = int(OlderLimit / TimeStep) + 2;
         NewerLimit = FMax(CompensationTime - OlderLimit, 0.0);
@@ -356,7 +403,8 @@ function Actor ReconTrace(Weapon Weapon,
             {
                 NewerTime = FMax(CompensationTime - i * TimeStep, NewerLimit);
                 Rewind(NewerTime);
-                Other = RewoundTrace(Weapon, HitLocation, HitNormal, End, Start,,, PastLocation);
+                Other = RewoundTraceMatch(
+                    Weapon, HitLocation, HitNormal, End, Start, Expected, PastLocation);
                 if (Other == Expected)
                 {
                     return Other;
@@ -366,13 +414,15 @@ function Actor ReconTrace(Weapon Weapon,
             {
                 OlderTime = FMin(CompensationTime + i * TimeStep, OlderLimit);
                 Rewind(OlderTime);
-                Other = RewoundTrace(Weapon, HitLocation, HitNormal, End, Start,,, PastLocation);
+                Other = RewoundTraceMatch(
+                    Weapon, HitLocation, HitNormal, End, Start, Expected, PastLocation);
                 if (Other == Expected)
                 {
                     return Other;
                 }
             }
         }
+        PastLocation = SavedPastLocation;
         HitLocation = SavedHitLocation;
         HitNormal = SavedHitNormal;
         Rewind(CompensationTime);
@@ -715,16 +765,6 @@ final function float GetCompensationLimit()
     return LagCompensationLimit * Level.TimeDilation * 0.001;
 }
 
-final function float GetTemporalErrorTolerance()
-{
-    return FMin(TemporalErrorTolerance, LagCompensationLimit * 0.5) * Level.TimeDilation * 0.001;
-}
-
-final function float GetPingSpikeTolerance()
-{
-    return PingSpikeTolerance * Level.TimeDilation * 0.001;
-}
-
 final function bool WantsStopFire(float FireInterval)
 {
     return bForceStartFireRPCs && FireInterval >= ForceStartFireThreshold;
@@ -744,16 +784,17 @@ final function bool IsReasonableBAS(Pawn Instigator,
     local bool bAimOk;
 
     Diff = BASStart - CurrentStart;
-    SpaceToleranceSq = LocationErrorTolerance * LocationErrorTolerance;
+    SpaceToleranceSq = BASLocationTolerance * BASLocationTolerance;
     BASDir = Vector(BASAim);
-    bAimOk = BASDir dot Vector(CurrentAim) >= AngleErrorTolerance;
+    bAimOk = BASDir dot Vector(CurrentAim) >= BASAngleTolerance;
     if  (bAimOk && Diff dot Diff <= SpaceToleranceSq)
     {
         return true;
     }
     if (Instigator != None)
     {
-        TimeTolerance = GetTemporalErrorTolerance();
+        TimeTolerance =
+            FMin(BASTemporalTolerance, LagCompensationLimit * 0.5) * Level.TimeDilation * 0.001;
         if (bAimOk && IsReasonableFutureLocation(Instigator, Diff, SpaceToleranceSq, TimeTolerance))
         {
             return true;
@@ -765,7 +806,7 @@ final function bool IsReasonableBAS(Pawn Instigator,
                 Diff + Instigator.Location,
                 BASDir,
                 SpaceToleranceSq,
-                AngleErrorTolerance,
+                BASAngleTolerance,
                 TimeTolerance);
         }
     }
@@ -879,6 +920,72 @@ static final function bool SwitchToZeroCollision(Weapon W, Actor Hit, Vector Sta
     return OtherHit == None;
 }
 
+static final function bool CanBypassHit(Actor Hit, Vector End, Vector Start, float Tolerance)
+{
+    local Vector ActorDir;
+    local Vector Dir;
+    local float ShrunkRadius;
+    local float ShrunkHeight;
+    local float ClosestAlpha;
+    local float MinAlpha;
+    local float MaxAlpha;
+    local float BottomAlpha;
+    local float TopAlpha;
+    local float InvZ;
+    local float SizeSq;
+
+    if (!Hit.bUseCylinderCollision)
+    {
+        return false;
+    }
+    ShrunkRadius = Hit.CollisionRadius - Tolerance;
+    ShrunkHeight = Hit.CollisionHeight - Tolerance;
+    if (ShrunkRadius <= 0.0 || ShrunkHeight <= 0.0)
+    {
+        return true;
+    }
+    ActorDir = Hit.Location - Start;
+    Dir = End - Start;
+    MinAlpha = 0.0;
+    MaxAlpha = 1.0;
+    if (Dir.Z ~= 0.0)
+    {
+        if (Abs(ActorDir.Z) >= ShrunkHeight)
+        {
+            return true;
+        }
+    }
+    else
+    {
+        InvZ = 1.0 / Dir.Z;
+        BottomAlpha = (ActorDir.Z - ShrunkHeight) * InvZ;
+        TopAlpha = (ActorDir.Z + ShrunkHeight) * InvZ;
+        if (BottomAlpha > TopAlpha)
+        {
+            MinAlpha = FMax(MinAlpha, TopAlpha);
+            MaxAlpha = FMin(MaxAlpha, BottomAlpha);
+        }
+        else
+        {
+            MinAlpha = FMax(MinAlpha, BottomAlpha);
+            MaxAlpha = FMin(MaxAlpha, TopAlpha);
+        }
+        if (MinAlpha >= MaxAlpha)
+        {
+            return true;
+        }
+    }
+    SizeSq = Dir.X * Dir.X + Dir.Y * Dir.Y;
+    if (!(SizeSq ~= 0.0))
+    {
+        ClosestAlpha = FClamp(
+            (ActorDir.X * Dir.X + ActorDir.Y * Dir.Y) / SizeSq, MinAlpha, MaxAlpha);
+        ActorDir.X -= Dir.X * ClosestAlpha;
+        ActorDir.Y -= Dir.Y * ClosestAlpha;
+    }
+    return ActorDir.X * ActorDir.X + ActorDir.Y * ActorDir.Y >= ShrunkRadius * ShrunkRadius;
+}
+
 static final function Vector GetClearance(Vector HitNormal,
                                           Vector Direction,
                                           float Clearance,
@@ -908,26 +1015,28 @@ defaultproperties
     Properties(3)=(Name="MaxCollisionCheckRate",Type=HX_PROPERTY_Int,LowerLimit="25",UpperLimit="200")
     Properties(4)=(Name="bForceStartFireRPCs",Type=HX_PROPERTY_Bool)
     Properties(5)=(Name="ForceStartFireThreshold",Type=HX_PROPERTY_Float,LowerLimit="0.0",UpperLimit="1.0")
-    Properties(6)=(Name="LocationErrorTolerance",Type=HX_PROPERTY_Int,LowerLimit="10",UpperLimit="100")
-    Properties(7)=(Name="AngleErrorTolerance",Type=HX_PROPERTY_Float,LowerLimit="-1.0",UpperLimit="1.0")
-    Properties(8)=(Name="TemporalErrorTolerance",Type=HX_PROPERTY_Int,LowerLimit="0",UpperLimit="250")
+    Properties(6)=(Name="BASLocationTolerance",Type=HX_PROPERTY_Float,LowerLimit="0.0",UpperLimit="50.0")
+    Properties(7)=(Name="BASAngleTolerance",Type=HX_PROPERTY_Float,LowerLimit="-1.0",UpperLimit="1.0")
+    Properties(8)=(Name="BASTemporalTolerance",Type=HX_PROPERTY_Int,LowerLimit="0",UpperLimit="250")
     Properties(9)=(Name="bClientSideCollisions",Type=HX_PROPERTY_Bool)
-    Properties(10)=(Name="PingSpikeTolerance",Type=HX_PROPERTY_Int,LowerLimit="5",UpperLimit="500")
-    Properties(11)=(Name="bRubberbandingFix",Type=HX_PROPERTY_Bool)
-    Properties(12)=(Name="bLinkMeshes",Type=HX_PROPERTY_Bool)
-    DisplayInfo(0)=(Caption="Ping Frequency",Hint="Frequency to send ping packets (pings/second). Lower this value if server connection is saturated.",Step="0.25",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
+    Properties(10)=(Name="CSCSpatialTolerance",Type=HX_PROPERTY_Float,LowerLimit="0.0",UpperLimit="50.0")
+    Properties(11)=(Name="CSCTemporalTolerance",Type=HX_PROPERTY_Int,LowerLimit="0",UpperLimit="500")
+    Properties(12)=(Name="bRubberbandingFix",Type=HX_PROPERTY_Bool)
+    Properties(13)=(Name="bLinkMeshes",Type=HX_PROPERTY_Bool)
+    DisplayInfo(0)=(Caption="Ping Frequency",Hint="Frequency to send ping packets (pings/second).",Step="0.25",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
     DisplayInfo(1)=(Caption="Lag Compensation Limit",Hint="Global lag compensation limit (in milliseconds).",Step="10",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_Medium)
     DisplayInfo(2)=(Caption="Projectile Compensation Limit",Hint="Projectile-specific lag compensation limit (in milliseconds).",Step="10",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_Medium)
     DisplayInfo(3)=(Caption="Max. Collision Check Rate",Hint="Maximum rate to check for projectile collisions during server-side forwarding. The actual rate is the minimum between this value and the server's tick rate.",Step="5",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
     DisplayInfo(4)=(Caption="Force Start Fire RPCs",Hint="Force a new start fire RPC for every shot while holding the fire button. If disabled, BAS and CSC are only applied to the first shot while holding fire.",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(5)=(Caption="Force Start Fire Threshold",Hint="Disable force start fire RPCs for fire modes that have a fire interval lower than this value.",Dependency="bForceStartFireRPCs",Step="0.05",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(6)=(Section="Boosted Aim Synchronization (BAS)",Caption="Location Error Tolerance",Hint="Maximum acceptable difference between BAS location and server location (in unreal units).",Step="1",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(7)=(Section="Boosted Aim Synchronization (BAS)",Caption="Angle Error Tolerance",Hint="Maximum acceptable difference between BAS rotation and current server rotation (-1.0 = unrestrained, 0.0 = 90 degrees, 1.0 = perfectly aligned).",Step="0.25",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(8)=(Section="Boosted Aim Synchronization (BAS)",Caption="Temporal Error Tolerance",Hint="Limit how far in the past or future a BAS location can be validated (in milliseconds). This value is capped by half the lag compensation limit.",Step="10",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(9)=(Section="Client-Side Collisions (CSC)",Caption="Evaluate Client-Side Collisions",Hint="Execute client-side collision detection for hitscan weapon and send the result to the server. The server decides if the collision is valid.",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_Medium)
-    DisplayInfo(10)=(Section="Client-Side Collisions (CSC)",Caption="Ping Spike Tolerance",Hint="Maximum acceptable ping spike (in milliseconds) when validating client-side collisions.",Dependency="bClientSideCollisions",Step="1",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(11)=(Section="Miscellaneous",Caption="Backport Rubberbanding Fix",Hint="Backport OldUnreal's rubberbanding fix. Applied on restart/map change.",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
-    DisplayInfo(12)=(Section="Miscellaneous",Caption="Link Meshes",Hint="Link meshes for collision detection. Disable this if experiencing crashes.",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
+    DisplayInfo(5)=(Caption="Force Start Fire Threshold",Hint="Disable force start fire RPCs for fire modes that have a fire interval (in seconds) lower than this value.",Dependency="bForceStartFireRPCs",Step="0.05",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
+    DisplayInfo(6)=(Section="Boosted Aim Synchronization (BAS)",Caption="Location Tolerance",Hint="Maximum acceptable difference (in unreal units) between BAS location and server location.",Step="0.5",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
+    DisplayInfo(7)=(Section="Boosted Aim Synchronization (BAS)",Caption="Angle Tolerance",Hint="Minimum aim alignment (dot product) required between BAS rotation and server rotation (-1.0 = unrestrained, 0.0 = 90 degrees, 1.0 = perfectly aligned).",Step="0.25",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
+    DisplayInfo(8)=(Section="Boosted Aim Synchronization (BAS)",Caption="Temporal Tolerance",Hint="Time window (in milliseconds) to validate BAS locations. This value is capped by half the lag compensation limit.",Step="10",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
+    DisplayInfo(9)=(Section="Client-Side Collisions (CSC)",Caption="Evaluate Client-Side Collisions",Hint="Execute client-side collision detection for hitscan weapons and send the result to the server. The server decides if the collision is valid.",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_Medium)
+    DisplayInfo(10)=(Section="Client-Side Collisions (CSC)",Caption="Spatial Tolerance",Hint="Maximum acceptable location difference (in unreal units) when validating client-side collisions.",Dependency="bClientSideCollisions",Step="0.5",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
+    DisplayInfo(11)=(Section="Client-Side Collisions (CSC)",Caption="Temporal Tolerance",Hint="Time window (in milliseconds) to validate client-side collisions.",Dependency="bClientSideCollisions",Step="1",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
+    DisplayInfo(12)=(Section="Miscellaneous",Caption="Backport Rubberbanding Fix",Hint="Backport OldUnreal's rubberbanding fix. Applied on restart/map change.",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
+    DisplayInfo(13)=(Section="Miscellaneous",Caption="Link Meshes",Hint="Link meshes for collision detection. Disable this if experiencing crashes.",bMPOnly=true,bAdvanced=true,Verbosity=HX_VERB_High)
     ConfigClasses(0)=class'HxNetcodeConfig'
     Priority=64
     ClassOverrides(0)=(TargetClass=class'AssaultRifle',NETClass=class'HxNet_AssaultRifle')
@@ -949,11 +1058,12 @@ defaultproperties
     MaxCollisionCheckRate=90
     bForceStartFireRPCs=true
     ForceStartFireThreshold=0.1
-    LocationErrorTolerance=36
-    AngleErrorTolerance=-0.5
-    TemporalErrorTolerance=50
+    BASLocationTolerance=36.0
+    BASAngleTolerance=-0.5
+    BASTemporalTolerance=50
     bClientSideCollisions=true
-    PingSpikeTolerance=60
+    CSCSpatialTolerance=3.0
+    CSCTemporalTolerance=50
     bRubberbandingFix=false
     bLinkMeshes=true
 }
