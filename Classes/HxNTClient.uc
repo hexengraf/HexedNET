@@ -220,28 +220,29 @@ simulated final function float GetAveragePing()
     return (FMax(0.0, AvgRTT) / Level.TimeDilation);
 }
 
-simulated final function float GetCompensationTime()
+simulated final function float GetCompensationTime(optional float Deviation)
 {
-    return FMin(FMax(0.0, AvgRTT), LagCompensationLimit);
+    return FMin(FMax(0.0, AvgRTT + Deviation), LagCompensationLimit);
 }
 
 simulated final function float GetRTTDeviation(float RTT)
 {
-    return FClamp((RTT - AvgRTT) * 0.5, -AvgRTT, LagCompensationLimit - AvgRTT);
+    return (RTT - AvgRTT) * 0.5;
 }
 
-simulated function float GetReferenceTimestamp()
+simulated final function float GetReferenceTimestamp()
 {
     return ReferenceTimestamp + (Level.TimeSeconds - PingArrivalTime);
 }
 
-simulated final function float GetProjectileCompensationTime(bool bEarlyFireEffect)
+simulated final function float GetProjectileCompensationTime(bool bEarlyFireEffect,
+                                                             optional float Deviation)
 {
     if (bEarlyFireEffect)
     {
-        return FMin(FMax(0.0, AvgRTT), ProjectileCompensationLimit);
+        return FMin(FMax(0.0, AvgRTT + Deviation), ProjectileCompensationLimit);
     }
-    return FMin(FMax(0.0, AvgRTT - ClientAvgDT), ProjectileCompensationLimit);
+    return FMin(FMax(0.0, AvgRTT + Deviation - ClientAvgDT), ProjectileCompensationLimit);
 }
 
 simulated final function float GetProjectileDelay()

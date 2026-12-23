@@ -59,19 +59,18 @@ simulated function bool StartFire(int Mode)
 {
     local float MaxDelay;
 
+    if (Role < ROLE_Authority)
+    {
+        return class'HxNTWeapon'.static.FixExclusiveModeSwitch(Self, Mode, Super.StartFire(Mode));
+    }
     MaxDelay = Level.TimeSeconds - FireMode[Mode].NextFireTime;
     if (Super.StartFire(Mode))
     {
-        if (Role < ROLE_Authority)
-        {
-            FireMode[Mode].bIsFiring =
-                FireMode[Mode].NextFireTime <= Level.TimeSeconds + FireMode[Mode].PreFireTime;
-        }
-        else if (HxNet_ZoomSuperShockBeamFire(FireMode[Mode]) != None)
+        if (HxNet_ZoomSuperShockBeamFire(FireMode[Mode]) != None)
         {
             HxNet_ZoomSuperShockBeamFire(FireMode[Mode]).SynchronizeFireTime(MaxDelay);
         }
-        return FireMode[Mode].bIsFiring;
+        return true;
     }
     return false;
 }

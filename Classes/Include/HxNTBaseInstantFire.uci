@@ -5,6 +5,7 @@ var private MutHexedNET HexedNET;
 var private HxNTClient Client;
 var private Vector BASStart;
 var private Rotator BASAim;
+var private float DelayStartFireTime;
 var private bool bUseBAS;
 var private Actor ExpectedHit;
 var private bool bUseCSC;
@@ -87,19 +88,31 @@ function ApplyCSC(Actor NewHit)
 
 function SynchronizeFireTime(float MaxDelay)
 {
-    RTTDeviation = FMin(RTTDeviation, MaxDelay);
-    if (MaxDelay > 0.0)
+    local float ServerFireDelay;
+
+    if (WantsLagCompensation())
     {
-        if (bServerDelayStartFire)
+        if (MaxDelay > 0.0)
         {
-            NextFireTime -= MaxDelay + 0.001;
-            RTTDeviation = MaxDelay;
-        }
-        else if (RTTDeviation > 0.0)
-        {
-            NextFireTime -= RTTDeviation;
+            if (bServerDelayStartFire)
+            {
+                NextFireTime -= MaxDelay + 0.001;
+                if (DelayStartFireTime > 0.0)
+                {
+                    ServerFireDelay = Level.TimeSeconds - DelayStartFireTime;
+                    if (ServerFireDelay > 0.0)
+                    {
+                        RTTDeviation += ServerFireDelay;
+                    }
+                }
+            }
+            else if (RTTDeviation > 0.0)
+            {
+                NextFireTime -= FMin(RTTDeviation, MaxDelay);
+            }
         }
     }
+    DelayStartFireTime = 0.0;
 }
 
 function PlayFiring()
@@ -135,7 +148,7 @@ function DoFireEffect()
     bUseBAS = false;
     bUseCSC = false;
     ExpectedHit = None;
-    RTTDeviation = 0;
+    RTTDeviation = 0.0;
 }
 
 event ModeDoFire()
@@ -148,7 +161,23 @@ event ModeDoFire()
     }
 }
 
+event ModeTick(float DT)
+{
+    Super.ModeTick(DT);
+    if (bServerDelayStartFire)
+    {
+        if (!bIsFiring && DelayStartFireTime ~= 0.0)
+        {
+            DelayStartFireTime = Level.TimeSeconds;
+        }
+    }
+    else
+    {
+        DelayStartFireTime = 0.0;
+    }
+}
+
 final function float GetCompensationTime()
 {
-    return Client.GetCompensationTime() + RTTDeviation;
+    return Client.GetCompensationTime(RTTDeviation);
 }

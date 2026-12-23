@@ -18,7 +18,7 @@ enum EHxNTFireType
     HX_NT_StartFireSYN,
 };
 
-static function LoadDefaultConfig(Weapon W, class<Weapon> BaseClass, bool bClearConfig)
+static final function LoadDefaultConfig(Weapon W, class<Weapon> BaseClass, bool bClearConfig)
 {
     if (bClearConfig)
     {
@@ -38,10 +38,10 @@ static function LoadDefaultConfig(Weapon W, class<Weapon> BaseClass, bool bClear
     W.CustomCrosshairTextureName = W.default.CustomCrosshairTextureName;
 }
 
-static function bool ValidateClient(LevelInfo Level,
-                                    Pawn Instigator,
-                                    out HxNTClient Client,
-                                    optional out MutHexedNET HexedNET)
+static final function bool ValidateClient(LevelInfo Level,
+                                          Pawn Instigator,
+                                          out HxNTClient Client,
+                                          optional out MutHexedNET HexedNET)
 {
     if (Client != None)
     {
@@ -70,13 +70,31 @@ static function bool ValidateClient(LevelInfo Level,
     return Client != None;
 }
 
-static function InstantFireTrace(MutHexedNET HexedNET,
-                                 InstantFire WF,
-                                 Vector Start,
-                                 Rotator Dir,
-                                 float CompensationTime,
-                                 optional Actor ExpectedHit,
-                                 optional bool bUseCSC)
+// This function fixes a bug from the stock logic. Weapon.StartFire only updates the NextFireTime
+// with the alternate mode when bModeExclusive = true after having already set bIsFiring to true,
+// and it doesn't recheck it. The bModeExclusive check and NextFireTime update should happen before
+// calling ReadyToFire. Since we can't easily fix something on the base Weapon class, the best we
+// can do is to fix bIsFiring here after StartFire executed.
+static final function bool FixExclusiveModeSwitch(Weapon W, int Mode, bool bFire)
+{
+    local int AltMode;
+
+    AltMode = int(Mode == 0);
+    if (bFire && W.FireMode[AltMode].bModeExclusive)
+    {
+        bFire = W.FireMode[Mode].NextFireTime <= W.Level.TimeSeconds + W.FireMode[Mode].PreFireTime;
+        W.FireMode[Mode].bIsFiring = bFire;
+    }
+    return bFire;
+}
+
+static final function InstantFireTrace(MutHexedNET HexedNET,
+                                       InstantFire WF,
+                                       Vector Start,
+                                       Rotator Dir,
+                                       float CompensationTime,
+                                       optional Actor ExpectedHit,
+                                       optional bool bUseCSC)
 {
     local Vector X;
     local Vector End;
