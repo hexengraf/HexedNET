@@ -10,6 +10,14 @@ struct HxBAS
     var int Aim;
 };
 
+enum EHxNTFireType
+{
+    HX_NT_StartFire,
+    HX_NT_StartFireBAS,
+    HX_NT_StartFireCSC,
+    HX_NT_StartFireSYN,
+};
+
 static function LoadDefaultConfig(Weapon W, class<Weapon> BaseClass, bool bClearConfig)
 {
     if (bClearConfig)
@@ -67,8 +75,8 @@ static function InstantFireTrace(MutHexedNET HexedNET,
                                  Vector Start,
                                  Rotator Dir,
                                  float CompensationTime,
-                                 optional Actor ClientHit,
-                                 optional bool bDoRecon)
+                                 optional Actor ExpectedHit,
+                                 optional bool bUseCSC)
 {
     local Vector X;
     local Vector End;
@@ -91,10 +99,10 @@ static function InstantFireTrace(MutHexedNET HexedNET,
         End = Start + WF.TraceRange * X;
         if (bRewind)
         {
-            if (bDoRecon)
+            if (bUseCSC)
             {
                 Hit = HexedNET.ReconTrace(
-                    WF.Weapon, HitLocation, HitNormal, End, Start, CompensationTime, ClientHit);
+                    WF.Weapon, HitLocation, HitNormal, End, Start, CompensationTime, ExpectedHit);
             }
             else
             {

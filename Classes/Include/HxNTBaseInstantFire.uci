@@ -6,8 +6,8 @@ var private HxNTClient Client;
 var private Vector BASStart;
 var private Rotator BASAim;
 var private bool bUseBAS;
-var private Actor ClientHit;
-var private bool bDoRecon;
+var private Actor ExpectedHit;
+var private bool bUseCSC;
 var private bool bClientDelayStopFire;
 var private const class<Weapon> WeaponClass;
 var private HxNTWeaponInfo WeaponInfo;
@@ -24,34 +24,37 @@ function bool WantsLagCompensation()
         && Client.WantsLagCompensation();
 }
 
-function bool PrepareBAS(out HxNTWeapon.HxBAS BAS, optional out Actor Hit)
+function HxNTWeapon.EHxNTFireType PrepareStartFire(out HxNTWeapon.HxBAS BAS, optional out Actor Hit)
 {
     local Vector HitLocation;
     local Vector HitNormal;
-    local bool bUseCSC;
 
-    BASStart = Instigator.Location + Instigator.EyePosition();
-    BASAim = AdjustAim(BASStart, AimError);
-    BAS.X = BASStart.X;
-    BAS.Y = BASStart.Y;
-    BAS.Z = BASStart.Z;
-    BAS.Aim = (BASAim.Yaw << 16) | (BASAim.Pitch & 65535);
-    BAS.Timestamp = Client.GetReferenceTimestamp();
-    WeaponInfo = Client.SynchronizeRandomness(WeaponClass, BAS.Timestamp);
-    bUseBAS = true;
-    bEarlyFireEffect = true;
-    DoFireEffect();
-    if (Client.WantsClientSideCollision())
+    if (WantsLagCompensation())
     {
-        Hit = Weapon.Trace(
-            HitLocation, HitNormal, BASStart + Vector(BASAim) * TraceRange, BASStart, true);
-        bUseCSC = true;
+        BASStart = Instigator.Location + Instigator.EyePosition();
+        BASAim = AdjustAim(BASStart, AimError);
+        BAS.X = BASStart.X;
+        BAS.Y = BASStart.Y;
+        BAS.Z = BASStart.Z;
+        BAS.Aim = (BASAim.Yaw << 16) | (BASAim.Pitch & 65535);
+        BAS.Timestamp = Client.GetReferenceTimestamp();
+        WeaponInfo = Client.SynchronizeRandomness(WeaponClass, BAS.Timestamp);
+        bUseBAS = true;
+        bEarlyFireEffect = true;
+        DoFireEffect();
+        bClientDelayStopFire = !bFireOnRelease && Client.WantsStopFire(FireRate);
+        if (Client.WantsClientSideCollision())
+        {
+            Hit = Weapon.Trace(
+                HitLocation, HitNormal, BASStart + Vector(BASAim) * TraceRange, BASStart, true);
+            return HX_NT_StartFireCSC;
+        }
+        return HX_NT_StartFireBAS;
     }
-    bClientDelayStopFire = !bFireOnRelease && Client.WantsStopFire(FireRate);
-    return bUseCSC;
+    return HX_NT_StartFire;
 }
 
-function ApplyBAS(HxNTWeapon.HxBAS BAS, optional Actor Hit, optional bool bHasHit)
+function ApplyBAS(HxNTWeapon.HxBAS BAS)
 {
     local Rotator CurrentAim;
     local Vector CurrentStart;
@@ -64,8 +67,6 @@ function ApplyBAS(HxNTWeapon.HxBAS BAS, optional Actor Hit, optional bool bHasHi
         BASAim.Yaw = BAS.Aim >>> 16;
         BASAim.Pitch = BAS.Aim & 65535;
         WeaponInfo = Client.SynchronizeRandomness(WeaponClass, BAS.Timestamp);
-        ClientHit = Hit;
-        bDoRecon = bHasHit;
         CurrentStart = Instigator.Location + Instigator.EyePosition();
         CurrentAim = AdjustAim(CurrentStart, AimError);
         BASAim.Roll = CurrentAim.Roll;
@@ -76,6 +77,12 @@ function ApplyBAS(HxNTWeapon.HxBAS BAS, optional Actor Hit, optional bool bHasHi
             bServerDelayStopFire = true;
         }
     }
+}
+
+function ApplyCSC(Actor NewHit)
+{
+    ExpectedHit = NewHit;
+    bUseCSC = true;
 }
 
 function SynchronizeFireTime(float MaxDelay)
@@ -120,12 +127,14 @@ function DoFireEffect()
             Instigator.MakeNoise(1.0);
             DoTrace(BASStart, BASAim);
         }
-        bUseBAS = false;
     }
     else
     {
         Super.DoFireEffect();
     }
+    bUseBAS = false;
+    bUseCSC = false;
+    ExpectedHit = None;
     RTTDeviation = 0;
 }
 

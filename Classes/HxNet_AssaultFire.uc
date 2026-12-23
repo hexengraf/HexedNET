@@ -12,7 +12,7 @@ function DoTrace(Vector Start, Rotator Dir)
     else
     {
         class'HxNTWeapon'.static.InstantFireTrace(
-            HexedNET, Self, Start, Dir, GetCompensationTime(), ClientHit, bDoRecon);
+            HexedNET, Self, Start, Dir, GetCompensationTime(), ExpectedHit, bUseCSC);
     }
 }
 

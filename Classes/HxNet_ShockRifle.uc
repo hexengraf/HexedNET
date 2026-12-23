@@ -9,7 +9,7 @@ var private HxNTClient Client;
 replication
 {
     reliable if (Role < ROLE_Authority)
-        ServerStartFireBAS, ServerStartFireBASRecon;
+        ServerStartFireBAS, ServerStartFireCSC;
 }
 
 simulated function bool WantsLagCompensation()
@@ -20,35 +20,37 @@ simulated function bool WantsLagCompensation()
 
 simulated event ClientStartFire(int Mode)
 {
+    local HxNTWeapon.EHxNTFireType FireType;
     local HxNTWeapon.HxBAS BAS;
-    local Actor ClientHit;
+    local Actor ExpectedHit;
 
     if (!Pawn(Owner).Controller.IsInState('GameEnded')
         && !Pawn(Owner).Controller.IsInState('RoundEnded')
         && StartFire(Mode) && Role < ROLE_Authority)
     {
-        if (WantsLagCompensation())
+        if (HxNet_ShockBeamFire(FireMode[Mode]) != None)
         {
-            if (HxNet_ShockBeamFire(FireMode[Mode]) != None)
-            {
-                if (HxNet_ShockBeamFire(FireMode[Mode]).PrepareBAS(BAS, ClientHit))
-                {
-                    ServerStartFireBASRecon(Mode, BAS, ClientHit);
-                }
-                else
-                {
-                    ServerStartFireBAS(Mode, BAS);
-                }
-            }
-            else
-            {
-                HxNet_ShockProjFire(FireMode[Mode]).PrepareBAS(BAS);
-                ServerStartFireBAS(Mode, BAS);
-            }
+            FireType = HxNet_ShockBeamFire(FireMode[Mode]).PrepareStartFire(BAS, ExpectedHit);
         }
         else
         {
-            ServerStartFire(Mode);
+            FireType = HxNet_ShockProjFire(FireMode[Mode]).PrepareStartFire(BAS);
+        }
+        switch (FireType)
+        {
+            case HX_NT_StartFire:
+                ServerStartFire(Mode);
+                break;
+            case HX_NT_StartFireBAS:
+                ServerStartFireBAS(Mode, BAS);
+                break;
+            case HX_NT_StartFireCSC:
+                ServerStartFireCSC(Mode, BAS, ExpectedHit);
+                break;
+            default:
+                Warn(Class$":"@FireMode[Mode].Class@"requested an unsupported StartFire RPC!");
+                ServerStartFire(Mode);
+                break;
         }
     }
 }
@@ -66,10 +68,11 @@ function ServerStartFireBAS(byte Mode, HxNTWeapon.HxBAS BAS)
     }
 }
 
-function ServerStartFireBASRecon(byte Mode, HxNTWeapon.HxBAS BAS, Actor ClientHit)
+function ServerStartFireCSC(byte Mode, HxNTWeapon.HxBAS BAS, Actor ExpectedHit)
 {
     ServerStartFire(Mode);
-    HxNet_ShockBeamFire(FireMode[Mode]).ApplyBAS(BAS, ClientHit, true);
+    HxNet_ShockBeamFire(FireMode[Mode]).ApplyBAS(BAS);
+    HxNet_ShockBeamFire(FireMode[Mode]).ApplyCSC(ExpectedHit);
 }
 
 simulated function bool StartFire(int Mode)

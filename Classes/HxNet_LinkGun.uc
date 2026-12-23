@@ -4,36 +4,41 @@ class HxNet_LinkGun extends LinkGun
     HideDropDown
     CacheExempt;
 
-var private HxNTClient Client;
-
 replication
 {
     reliable if (Role < Role_Authority)
         ServerStartFireBAS;
 }
 
-simulated function bool WantsLagCompensation()
-{
-    return class'HxNTWeapon'.static.ValidateClient(Level, Instigator, Client)
-        && Client.WantsLagCompensation();
-}
-
 simulated event ClientStartFire(int Mode)
 {
+    local HxNTWeapon.EHxNTFireType FireType;
     local HxNTWeapon.HxBAS BAS;
 
     if (!Pawn(Owner).Controller.IsInState('GameEnded')
         && !Pawn(Owner).Controller.IsInState('RoundEnded')
         && StartFire(Mode) && Role < ROLE_Authority)
     {
-        if (HxNet_LinkAltFire(FireMode[Mode]) != None && WantsLagCompensation())
+        if (HxNet_LinkAltFire(FireMode[Mode]) != None)
         {
-            HxNet_LinkAltFire(FireMode[Mode]).PrepareBAS(BAS);
-            ServerStartFireBAS(Mode, BAS);
+            FireType = HxNet_LinkAltFire(FireMode[Mode]).PrepareStartFire(BAS);
         }
         else
         {
-            ServerStartFire(Mode);
+            FireType = HX_NT_StartFire;
+        }
+        switch (FireType)
+        {
+            case HX_NT_StartFire:
+                ServerStartFire(Mode);
+                break;
+            case HX_NT_StartFireBAS:
+                ServerStartFireBAS(Mode, BAS);
+                break;
+            default:
+                Warn(Class$":"@FireMode[Mode].Class@"requested an unsupported StartFire RPC!");
+                ServerStartFire(Mode);
+                break;
         }
     }
 }

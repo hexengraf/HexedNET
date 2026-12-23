@@ -58,7 +58,16 @@ function TracePart(Vector Start, Vector End, Vector X, Rotator Dir, Pawn Ignore)
     else if (HexedNET != None)
     {
         class'HxNet_SuperShockBeamFire'.static.StaticDoTrace(
-            HexedNET, Self, Start, End, X, Dir, Ignore, GetCompensationTime(), ClientHit, bDoRecon);
+            HexedNET,
+            Self,
+            Start,
+            End,
+            X,
+            Dir,
+            Ignore,
+            GetCompensationTime(),
+            ExpectedHit,
+            bUseCSC);
     }
     else
     {

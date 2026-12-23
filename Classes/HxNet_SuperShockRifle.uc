@@ -4,43 +4,36 @@ class HxNet_SuperShockRifle extends SuperShockRifle
     HideDropDown
     CacheExempt;
 
-var private HxNTClient Client;
-
 replication
 {
     reliable if (Role < ROLE_Authority)
-        ServerStartFireBAS, ServerStartFireBASRecon;
-}
-
-simulated function bool WantsLagCompensation()
-{
-    return class'HxNTWeapon'.static.ValidateClient(Level, Instigator, Client)
-        && Client.WantsLagCompensation();
+        ServerStartFireBAS, ServerStartFireCSC;
 }
 
 simulated event ClientStartFire(int Mode)
 {
     local HxNTWeapon.HxBAS BAS;
-    local Actor ClientHit;
+    local Actor ExpectedHit;
 
     if (!Pawn(Owner).Controller.IsInState('GameEnded')
         && !Pawn(Owner).Controller.IsInState('RoundEnded')
         && StartFire(Mode) && Role < ROLE_Authority)
     {
-        if (HxNet_SuperShockBeamFire(FireMode[Mode]) != None && WantsLagCompensation())
+        switch (HxNet_SuperShockBeamFire(FireMode[Mode]).PrepareStartFire(BAS, ExpectedHit))
         {
-            if (HxNet_SuperShockBeamFire(FireMode[Mode]).PrepareBAS(BAS, ClientHit))
-            {
-                ServerStartFireBASRecon(Mode, BAS, ClientHit);
-            }
-            else
-            {
+            case HX_NT_StartFire:
+                ServerStartFire(Mode);
+                break;
+            case HX_NT_StartFireBAS:
                 ServerStartFireBAS(Mode, BAS);
-            }
-        }
-        else
-        {
-            ServerStartFire(Mode);
+                break;
+            case HX_NT_StartFireCSC:
+                ServerStartFireCSC(Mode, BAS, ExpectedHit);
+                break;
+            default:
+                Warn(Class$":"@FireMode[Mode].Class@"requested an unsupported StartFire RPC!");
+                ServerStartFire(Mode);
+                break;
         }
     }
 }
@@ -51,10 +44,11 @@ function ServerStartFireBAS(byte Mode, HxNTWeapon.HxBAS BAS)
     HxNet_SuperShockBeamFire(FireMode[Mode]).ApplyBAS(BAS);
 }
 
-function ServerStartFireBASRecon(byte Mode, HxNTWeapon.HxBAS BAS, Actor ClientHit)
+function ServerStartFireCSC(byte Mode, HxNTWeapon.HxBAS BAS, Actor ExpectedHit)
 {
     ServerStartFire(Mode);
-    HxNet_SuperShockBeamFire(FireMode[Mode]).ApplyBAS(BAS, ClientHit, true);
+    HxNet_SuperShockBeamFire(FireMode[Mode]).ApplyBAS(BAS);
+    HxNet_SuperShockBeamFire(FireMode[Mode]).ApplyCSC(ExpectedHit);
 }
 
 simulated function bool StartFire(int Mode)
@@ -69,7 +63,7 @@ simulated function bool StartFire(int Mode)
             FireMode[Mode].bIsFiring =
                 FireMode[Mode].NextFireTime <= Level.TimeSeconds + FireMode[Mode].PreFireTime;
         }
-        else if (HxNet_SuperShockBeamFire(FireMode[Mode]) != None)
+        else
         {
             HxNet_SuperShockBeamFire(FireMode[Mode]).SynchronizeFireTime(MaxDelay);
         }

@@ -23,15 +23,6 @@ function bool WantsLagCompensation()
         && Client.WantsLagCompensation();
 }
 
-function float PrepareTimestamp()
-{
-    local float Timestamp;
-
-    Timestamp = Client.GetReferenceTimestamp();
-    WeaponInfo = Client.SynchronizeRandomness(WeaponClass, Timestamp);
-    return Timestamp;
-}
-
 function ApplyTimestamp(float Timestamp)
 {
     if (class'HxNTWeapon'.static.ValidateClient(Level, Instigator, Client, HexedNET))
@@ -40,23 +31,48 @@ function ApplyTimestamp(float Timestamp)
     }
 }
 
-function PrepareBAS(out HxNTWeapon.HxBAS BAS)
+function HxNTWeapon.EHxNTFireType PrepareStartFire(out HxNTWeapon.HxBAS BAS)
 {
-    BASStart = Instigator.Location + Instigator.EyePosition();
-    BASAim = AdjustAim(BASStart, AimError);
-    BAS.X = BASStart.X;
-    BAS.Y = BASStart.Y;
-    BAS.Z = BASStart.Z;
-    BAS.Aim = (BASAim.Yaw << 16) | (BASAim.Pitch & 65535);
-    BAS.Timestamp = Client.GetReferenceTimestamp();
-    if (!bFireOnRelease)
+    if (WantsLagCompensation())
     {
+        BAS.Timestamp = Client.GetReferenceTimestamp();
         WeaponInfo = Client.SynchronizeRandomness(WeaponClass, BAS.Timestamp);
+        if (bFireOnRelease)
+        {
+            return HX_NT_StartFireSYN;
+        }
+        BASStart = Instigator.Location + Instigator.EyePosition();
+        BASAim = AdjustAim(BASStart, AimError);
+        BAS.X = BASStart.X;
+        BAS.Y = BASStart.Y;
+        BAS.Z = BASStart.Z;
+        BAS.Aim = (BASAim.Yaw << 16) | (BASAim.Pitch & 65535);
         bClientDelayStopFire = Client.WantsStopFire(FireRate);
+        bUseBAS = true;
+        bEarlyFireEffect = true;
+        DoPredictedFireEffect();
+        return HX_NT_StartFireBAS;
     }
-    bUseBAS = true;
-    bEarlyFireEffect = true;
-    DoPredictedFireEffect();
+    return HX_NT_StartFire;
+}
+
+function bool PrepareStopFire(out HxNTWeapon.HxBAS BAS)
+{
+    if (WantsLagCompensation())
+    {
+        BASStart = Instigator.Location + Instigator.EyePosition();
+        BASAim = AdjustAim(BASStart, AimError);
+        BAS.X = BASStart.X;
+        BAS.Y = BASStart.Y;
+        BAS.Z = BASStart.Z;
+        BAS.Aim = (BASAim.Yaw << 16) | (BASAim.Pitch & 65535);
+        BAS.Timestamp = Client.GetReferenceTimestamp();
+        bUseBAS = true;
+        bEarlyFireEffect = true;
+        DoPredictedFireEffect();
+        return true;
+    }
+    return false;
 }
 
 function ApplyBAS(HxNTWeapon.HxBAS BAS)

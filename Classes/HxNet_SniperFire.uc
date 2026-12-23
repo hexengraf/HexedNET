@@ -49,10 +49,10 @@ function DoTrace(Vector Start, Rotator Dir)
         End = Start + TmpTraceRange * X;
         if (bRewind)
         {
-            if (bDoRecon)
+            if (bUseCSC)
             {
                 Hit = HexedNET.ReconTrace(
-                    Weapon, HitLocation, HitNormal, End, Start, GetCompensationTime(), ClientHit);
+                    Weapon, HitLocation, HitNormal, End, Start, GetCompensationTime(), ExpectedHit);
             }
             else
             {
