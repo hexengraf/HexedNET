@@ -1,4 +1,4 @@
-class HxNTProjectileTracker extends Actor;
+class HxNTProjectileTracker extends HxNTActorTracker;
 
 struct HxRoutePoint
 {
@@ -8,7 +8,7 @@ struct HxRoutePoint
     var float Timestamp;
 };
 
-var private Projectile Tracked;
+var Actor Tracked;
 var private array<HxRoutePoint> RoutePoints;
 var private bool bFixLastPoint;
 
@@ -29,16 +29,16 @@ event Tick(float DeltaTime)
     }
 }
 
-function SetTracked(Projectile P)
+function SetTracked(Actor T)
 {
-    Tracked = P;
+    Tracked = T;
     SetOwner(Tracked);
     StoreRoutePoint();
     bFixLastPoint = true;
 }
 
 // TODO: maybe move tracked to past location instead of using current location?
-function Projectile GetTracked(out Vector HitLocation)
+function Actor GetTracked(out Vector HitLocation)
 {
     if (Tracked != None)
     {
@@ -60,14 +60,29 @@ function StoreRoutePoint()
 
 function Rewind(float CompensationTime)
 {
+    if (SoftRewind(CompensationTime))
+    {
+        SetCollision(true);
+    }
+}
+
+function bool SoftRewind(float CompensationTime)
+{
+    local float TargetTimestamp;
     local int Index;
 
-    Index = FindLowerBound(Level.TimeSeconds - CompensationTime);
+    SetCollision(false);
+    TargetTimestamp = Level.TimeSeconds - CompensationTime;
+    if (RoutePoints.Length == 0 || TargetTimestamp < RoutePoints[0].Timestamp)
+    {
+        return false;
+    }
+    Index = FindLowerBound(TargetTimestamp);
     CompensationTime = FMax(
         0, (Level.TimeSeconds - RoutePoints[Index].Timestamp) - CompensationTime);
     SetLocation(RoutePoints[Index].Location + RoutePoints[Index].Velocity * CompensationTime);
     SetCollisionSize(RoutePoints[Index].Radius, RoutePoints[Index].Radius);
-    SetCollision(true);
+    return true;
 }
 
 function UndoRewind()
@@ -116,17 +131,4 @@ final function int FindLowerBound(float Timestamp)
 
 defaultproperties
 {
-    RemoteRole=ROLE_None
-    Physics=PHYS_None
-    bCollideActors=false
-    bCollideWorld=false
-    bBlockActors=false
-    bBlockPlayers=false
-    bProjTarget=false
-    bBlockProjectiles=false
-    bDisturbFluidSurface=false
-    bCanBeDamaged=false
-    bAcceptsProjectors=false
-    bCanTeleport=false
-    bHidden=true
 }

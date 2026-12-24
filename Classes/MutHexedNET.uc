@@ -7,8 +7,18 @@ struct HxNTClassOverride
     var class<Weapon> NETClass;
 };
 
+struct HxNTReconTraceOutput
+{
+    var Vector HitLocation;
+    var Vector HitNormal;
+    var Vector PastLocation;
+    var Actor Hit;
+};
+
 const WARMUP_COUNT = 10;
 const DELTA_TIME_ALPHA = 0.008;
+const MIN_RECON_TIME_STEP = 0.005;
+const MAX_RECON_TIME_STEP = 0.015;
 
 var config float PingFrequency;
 var config int LagCompensationLimit;
@@ -223,20 +233,6 @@ function SpawnPawnTracker(Pawn P)
     PrunePawnTrackers();
 }
 
-function HxNTPawnTracker FindPawnTracker(Pawn P)
-{
-    local int i;
-
-    for (i = 0; i < PawnTrackers.Length; ++i)
-    {
-        if (P == PawnTrackers[i].Tracked)
-        {
-            return PawnTrackers[i];
-        }
-    }
-    return None;
-}
-
 function PrunePawnTrackers()
 {
     local int i;
@@ -277,6 +273,55 @@ function RemoveProjectileTracker(HxNTProjectileTracker Tracker)
     }
 }
 
+final function HxNTActorTracker FindTracker(Actor T)
+{
+    local Pawn Pawn;
+    local Projectile Projectile;
+
+    if (T != None)
+    {
+        Pawn = Pawn(T);
+        if (Pawn != None)
+        {
+            return FindPawnTracker(Pawn);
+        }
+        Projectile = Projectile(T);
+        if (Projectile != None)
+        {
+            return FindProjectileTracker(Projectile);
+        }
+    }
+    return None;
+}
+
+final function HxNTPawnTracker FindPawnTracker(Pawn P)
+{
+    local int i;
+
+    for (i = 0; i < PawnTrackers.Length; ++i)
+    {
+        if (P == PawnTrackers[i].Tracked)
+        {
+            return PawnTrackers[i];
+        }
+    }
+    return None;
+}
+
+final function HxNTProjectileTracker FindProjectileTracker(Projectile P)
+{
+    local int i;
+
+    for (i = 0; i < ProjectileTrackers.Length; ++i)
+    {
+        if (P == ProjectileTrackers[i].Tracked)
+        {
+            return ProjectileTrackers[i];
+        }
+    }
+    return None;
+}
+
 function Actor RewoundTrace(Weapon Weapon,
                             out Vector HitLocation,
                             out Vector HitNormal,
@@ -288,24 +333,20 @@ function Actor RewoundTrace(Weapon Weapon,
 {
     local Actor Hit;
     local Actor Tracked;
+    local HxNTActorTracker Tracker;
 
     foreach TraceActors(class'Actor', Hit, HitLocation, HitNormal, End, Start, Extent)
     {
-        if (Hit.IsA('HxNTPawnTracker'))
+        Tracker = HxNTActorTracker(Hit);
+        if (Tracker != None)
         {
             PastLocation = HitLocation;
-            Tracked = HxNTPawnTracker(Hit).GetTracked(HitLocation);
+            Tracked = Tracker.GetTracked(HitLocation);
             if (Tracked != None && (bHitInstigator || Tracked != Weapon.Instigator))
             {
                 Hit = Tracked;
                 break;
             }
-        }
-        else if (Hit.IsA('HxNTProjectileTracker'))
-        {
-            PastLocation = HitLocation;
-            Hit = HxNTProjectileTracker(Hit).GetTracked(HitLocation);
-            break;
         }
         else if ((Hit.bBlockActors || Hit.bProjTarget || Hit.bWorldGeometry) && !IsTracked(Hit))
         {
@@ -326,26 +367,17 @@ function Actor RewoundTraceMatch(Weapon Weapon,
 {
     local Actor Hit;
     local Actor Tracked;
+    local HxNTActorTracker Tracker;
 
     foreach TraceActors(class'Actor', Hit, HitLocation, HitNormal, End, Start)
     {
-        if (Hit.IsA('HxNTPawnTracker'))
+        Tracker = HxNTActorTracker(Hit);
+        if (Tracker != None)
         {
             PastLocation = HitLocation;
-            Tracked = HxNTPawnTracker(Hit).GetTracked(HitLocation);
+            Tracked = Tracker.GetTracked(HitLocation);
             if (Tracked != None && Tracked != Weapon.Instigator
-                && (Expected == Tracked || !CanBypassHit(Hit, End, Start, CSCSpatialTolerance)))
-            {
-                Hit = Tracked;
-                break;
-            }
-        }
-        else if (Hit.IsA('HxNTProjectileTracker'))
-        {
-            PastLocation = HitLocation;
-            Tracked = HxNTProjectileTracker(Hit).GetTracked(HitLocation);
-            if (Tracked != None
-                && (Expected == Tracked || !CanBypassHit(Hit, End, Start, CSCSpatialTolerance)))
+                && (Expected == Tracked || !CanBypassHit(Tracker, End, Start, CSCSpatialTolerance)))
             {
                 Hit = Tracked;
                 break;
@@ -369,65 +401,114 @@ function Actor ReconTrace(Weapon Weapon,
                           Actor Expected,
                           optional out Vector PastLocation)
 {
+    local HxNTActorTracker NewerTracker;
+    local HxNTActorTracker OlderTracker;
+    local HxNTReconTraceOutput Output;
     local Actor Hit;
-    local Actor Other;
-    local Vector SavedPastLocation;
-    local Vector SavedHitLocation;
-    local Vector SavedHitNormal;
     local float OlderTime;
     local float NewerTime;
     local float NewerLimit;
     local float OlderLimit;
     local float TimeStep;
-    local int StepCount;
-    local int i;
+    local bool bWantsHit;
+    local bool bMatch;
+    local bool bSearchNewer;
+    local bool bSearchOlder;
 
     Rewind(CompensationTime);
     Hit = RewoundTraceMatch(Weapon, HitLocation, HitNormal, End, Start, Expected, PastLocation);
-    if (Hit != Expected
-        && ((Expected != None && IsTracked(Expected)) || (Hit != None && IsTracked(Hit))))
+    if (Hit != Expected && CSCTemporalTolerance > 0.0)
     {
-        SavedPastLocation = PastLocation;
-        SavedHitLocation = HitLocation;
-        SavedHitNormal = HitNormal;
+        if (Expected != None && IsTracked(Expected))
+        {
+            bWantsHit = true;
+            NewerTracker = FindTracker(Expected);
+        }
+        else if (Hit != None && IsTracked(Hit))
+        {
+            bWantsHit = false;
+            NewerTracker = FindTracker(Hit);
+        }
+        if (NewerTracker == None)
+        {
+            return Hit;
+        }
+        if (Hit != None && !IsTracked(Hit))
+        {
+            End = HitLocation + Normal(End - Start);
+        }
+        OlderTracker = NewerTracker;
         OlderLimit = CSCTemporalTolerance * Level.TimeDilation * 0.001;
-        TimeStep = FMin(AvgDT, OlderLimit * 0.5);
-        StepCount = int(OlderLimit / TimeStep) + 2;
+        TimeStep = FClamp(
+            AvgDT * 0.5,
+            FMin(MIN_RECON_TIME_STEP * Level.TimeDilation, OlderLimit),
+            MAX_RECON_TIME_STEP * Level.TimeDilation);
         NewerLimit = FMax(CompensationTime - OlderLimit, 0.0);
         OlderLimit = FMin(CompensationTime + OlderLimit, GetCompensationLimit());
         OlderTime = CompensationTime;
         NewerTime = CompensationTime;
-        for (i = 1; i < StepCount; ++i)
+        bSearchNewer = NewerTime > NewerLimit;
+        bSearchOlder = OlderTime < OlderLimit;
+        while (bSearchNewer || bSearchOlder)
         {
-            if (NewerTime > NewerLimit)
+            if (bSearchNewer)
             {
-                NewerTime = FMax(CompensationTime - i * TimeStep, NewerLimit);
-                Rewind(NewerTime);
-                Other = RewoundTraceMatch(
-                    Weapon, HitLocation, HitNormal, End, Start, Expected, PastLocation);
-                if (Other == Expected)
-                {
-                    return Other;
-                }
+                NewerTime = FMax(NewerTime - TimeStep, NewerLimit);
+                bMatch = ReconTraceStep(
+                    Weapon, End, Start, NewerTime, Expected, bWantsHit, NewerTracker, Output);
+                bSearchNewer = NewerTime > NewerLimit && NewerTracker != None;
             }
-            if (OlderTime < OlderLimit)
+            if (!bMatch && bSearchOlder)
             {
-                OlderTime = FMin(CompensationTime + i * TimeStep, OlderLimit);
-                Rewind(OlderTime);
-                Other = RewoundTraceMatch(
-                    Weapon, HitLocation, HitNormal, End, Start, Expected, PastLocation);
-                if (Other == Expected)
-                {
-                    return Other;
-                }
+                OlderTime = FMin(OlderTime + TimeStep, OlderLimit);
+                bMatch = ReconTraceStep(
+                    Weapon, End, Start, OlderTime, Expected, bWantsHit, OlderTracker, Output);
+                bSearchOlder = OlderTime < OlderLimit && OlderTracker != None;
+            }
+            if (bMatch)
+            {
+                HitLocation = Output.HitLocation;
+                HitNormal = Output.HitNormal;
+                PastLocation = Output.PastLocation;
+                return Output.Hit;
             }
         }
-        PastLocation = SavedPastLocation;
-        HitLocation = SavedHitLocation;
-        HitNormal = SavedHitNormal;
         Rewind(CompensationTime);
     }
     return Hit;
+}
+
+final function bool ReconTraceStep(Weapon W,
+                                   Vector End,
+                                   Vector Start,
+                                   float CompensationTime,
+                                   Actor Expected,
+                                   bool bWantsHit,
+                                   out HxNTActorTracker Tracker,
+                                   out HxNTReconTraceOutput Output)
+{
+    local bool bHit;
+
+    bHit = Tracker.CanHit(CompensationTime, Output.HitLocation, Output.HitNormal, End, Start);
+    if (bHit == bWantsHit || (!bWantsHit && CanBypassHit(Tracker, End, Start, CSCSpatialTolerance)))
+    {
+        Rewind(CompensationTime);
+        Output.Hit = RewoundTraceMatch(
+            W, Output.HitLocation, Output.HitNormal, End, Start, Expected, Output.PastLocation);
+        if (Output.Hit == Expected)
+        {
+            return true;
+        }
+        if (!bWantsHit)
+        {
+            if (Output.Hit == None || !IsTracked(Output.Hit))
+            {
+                return true;
+            }
+            Tracker = FindTracker(Output.Hit);
+        }
+    }
+    return false;
 }
 
 // TODO: handle bSwitchToZeroCollision
@@ -934,7 +1015,7 @@ static final function bool CanBypassHit(Actor Hit, Vector End, Vector Start, flo
     local float InvZ;
     local float SizeSq;
 
-    if (!Hit.bUseCylinderCollision)
+    if (!Hit.bUseCylinderCollision || Tolerance <= 0.0)
     {
         return false;
     }
